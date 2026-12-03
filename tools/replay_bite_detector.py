@@ -53,7 +53,7 @@ class ClipResult:
         return min((t for t, _ in self.hits), default=None)
 
 
-def replay_clip(folder: str, detector: BiteDetector) -> Optional[ClipResult]:
+def replay_clip(folder: str, detector: BiteDetector, scale_ref_w: Optional[float] = None) -> Optional[ClipResult]:
     meta_path = os.path.join(folder, "meta.json")
     if not os.path.isfile(meta_path):
         return None
@@ -67,20 +67,21 @@ def replay_clip(folder: str, detector: BiteDetector) -> Optional[ClipResult]:
             continue
         t = float(row["t_before_trigger_s"])
         res.n_frames += 1
-        hit = detector.update(img, t)          # t grows towards 0, which is all the detector needs
+        scale = (img.shape[1] / float(scale_ref_w)) if scale_ref_w else None
+        hit = detector.update(img, t, scale=scale)          # t grows towards 0, which is all the detector needs
         if hit is not None:
             res.hits.append((t, hit))
     return res
 
 
-def evaluate(corpus_dir: str, **detector_kwargs) -> Dict[str, List[ClipResult]]:
+def evaluate(corpus_dir: str, scale_ref_w: Optional[float] = None, **detector_kwargs) -> Dict[str, List[ClipResult]]:
     out: Dict[str, List[ClipResult]] = {}
     for outcome in sorted(os.listdir(corpus_dir)):
         od = os.path.join(corpus_dir, outcome)
         if not os.path.isdir(od) or outcome == "stuck":
             continue
         for clip in sorted(os.listdir(od)):
-            r = replay_clip(os.path.join(od, clip), BiteDetector(**detector_kwargs))
+            r = replay_clip(os.path.join(od, clip), BiteDetector(**detector_kwargs), scale_ref_w=scale_ref_w)
             if r is not None:
                 out.setdefault(outcome, []).append(r)
     return out
@@ -133,13 +134,14 @@ def write_csv(results: Dict[str, List[ClipResult]], path: str) -> None:
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("corpus", help="path to the corpus folder (contains caught/, missed/, rod_retracted/)")
-    ap.add_argument("--min-contrast", type=float, default=20.0)
-    ap.add_argument("--diff-thresh", type=int, default=24)
+    ap.add_argument("--min-contrast", type=float, default=18.0)
+    ap.add_argument("--diff-thresh", type=int, default=20)
     ap.add_argument("--persist", type=int, default=2)
+    ap.add_argument("--ref-w", type=float, default=None, help="optional ROI width at zoom 1.0 (e.g. 190) to infer scale")
     ap.add_argument("--csv", help="write every detector hit (with its features) to this CSV")
     args = ap.parse_args(argv)
-    results = evaluate(args.corpus, min_contrast=args.min_contrast, diff_thresh=args.diff_thresh,
-                       persist_frames=args.persist)
+    results = evaluate(args.corpus, scale_ref_w=args.ref_w, min_contrast=args.min_contrast,
+                       diff_thresh=args.diff_thresh, persist_frames=args.persist)
     if not results:
         print("No clips found (expected corpus/<outcome>/<clip>/meta.json).")
         return 1

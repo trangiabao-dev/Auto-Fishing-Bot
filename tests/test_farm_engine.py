@@ -114,15 +114,15 @@ def test_farm_engine_step_open_harvest_window_executes_b1_b2_sequence(farm_engin
     b2_tpl = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B2.png")
     b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
 
-    # Synthetic 1080p frame with B1 pasted
+    # Synthetic 1080p frame with B1 pasted in HUD interaction zone (X >= 0.40W)
     f_b1 = np.zeros((1080, 1920, 3), dtype=np.uint8)
     h1, w1 = b1_tpl.shape[:2]
-    f_b1[100:100+h1, 100:100+w1] = b1_tpl
+    f_b1[100:100+h1, 1400:1400+w1] = b1_tpl
 
-    # Synthetic frame with B2 pasted
+    # Synthetic frame with B2 pasted in HUD interaction zone (X >= 0.40W)
     f_b2 = np.zeros((1080, 1920, 3), dtype=np.uint8)
     h2, w2 = b2_tpl.shape[:2]
-    f_b2[200:200+h2, 200:200+w2] = b2_tpl
+    f_b2[200:200+h2, 1200:1200+w2] = b2_tpl
 
     # Setup capturer sequence: f_b2 (after clicking B1), then b8 (after clicking B2)
     frames = [f_b2, f_b2, b8, b8]
@@ -151,10 +151,10 @@ def test_farm_engine_step_open_harvest_window_skips_b1_when_oliver_basket_visibl
     frame[50:50+ho, 50:50+wo] = oliver_tpl
 
     h1, w1 = b1_tpl.shape[:2]
-    frame[150:150+h1, 150:150+w1] = b1_tpl
+    frame[150:150+h1, 1400:1400+w1] = b1_tpl
 
     h2, w2 = b2_tpl.shape[:2]
-    frame[300:300+h2, 300:300+w2] = b2_tpl
+    frame[300:300+h2, 1200:1200+w2] = b2_tpl
 
     farm_engine.capturer.capture.side_effect = lambda region=None: (b8, (0, 0))
     farm_engine.input_sim.click.reset_mock()

@@ -88,3 +88,50 @@ class TestTemplateBank:
         m = bank.best_match(flat, 1.0)
         assert m is None, "Flat low-contrast region must be rejected"
 
+    def test_inverted_polarity_detects_dark_bang_on_white_snow(self, bank):
+        """Darker '!' (~165) on white snow (~240) must trigger via inverted polarity with StaticVeto-compatible template."""
+        roi = np.full((150, 200), 240, dtype=np.uint8)
+        cx, cy = 100, 75
+        cw, ch = 10, 26
+        cv2.rectangle(roi, (cx - cw, cy - ch), (cx + cw, cy + ch), 165, -1)
+        cv2.circle(roi, (cx, cy + ch + 14), 6, 165, -1)
+        cv2.circle(roi, (cx, cy - ch), cw, 165, -1)
+        roi = cv2.GaussianBlur(roi, (3, 3), 0)
+
+        m = bank.best_match(roi, 1.0)
+        assert m is not None, "Inverted-polarity '!' on white snow must be detected"
+        assert m.score >= 0.85
+        assert m.inverted is True
+        # Template returned for StaticVeto must correlate positively against the dark-on-light patch
+        patch = roi[m.y:m.y + m.h, m.x:m.x + m.w]
+        assert patch.shape == m.template.shape
+        res = cv2.matchTemplate(patch, m.template, cv2.TM_CCOEFF_NORMED)
+        assert float(res[0, 0]) > 0.85
+
+    def test_inverted_polarity_rejects_pitch_black_shadow_and_empty_snow(self, bank):
+        """Pitch-black shadow/hair (core=10) on white snow and empty snow must NOT trigger inverted match."""
+        shadow_roi = np.full((150, 200), 240, dtype=np.uint8)
+        cx, cy = 100, 75
+        cw, ch = 10, 26
+        cv2.rectangle(shadow_roi, (cx - cw, cy - ch), (cx + cw, cy + ch), 10, -1)
+        cv2.circle(shadow_roi, (cx, cy + ch + 14), 6, 10, -1)
+        cv2.circle(shadow_roi, (cx, cy - ch), cw, 10, -1)
+        m_shadow = bank.best_match(shadow_roi, 1.0)
+        assert m_shadow is None or m_shadow.score < 0.72
+
+        empty_snow = np.full((150, 200), 240, dtype=np.uint8)
+        m_empty = bank.best_match(empty_snow, 1.0)
+        assert m_empty is None or m_empty.score < 0.72
+
+    def test_zoomed_in_canonical_downscale_preserves_coords_and_template_shape(self, bank):
+        """At zoom=1.75, canonical downscaling must preserve high score, exact template shape, and run < 60ms."""
+        import time
+        roi_gray, _ = render_bang(1.75)
+        roi_bgr = cv2.cvtColor(roi_gray, cv2.COLOR_GRAY2BGR)
+        t0 = time.perf_counter()
+        m = bank.best_match(roi_gray, 1.75, roi_bgr=roi_bgr)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        assert m is not None and m.score > 0.85
+        assert m.template.shape == (m.h, m.w)
+        assert elapsed_ms < 60.0
+

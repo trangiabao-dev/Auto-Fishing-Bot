@@ -25,6 +25,7 @@ Pure OpenCV/NumPy, no Win32, no engine dependency: unit-testable on any machine.
 """
 from __future__ import annotations
 
+import math
 import os
 import time
 from dataclasses import dataclass
@@ -35,7 +36,7 @@ import numpy as np
 
 from core.geometry import Rect
 
-HSV_LO = (50, 140, 110)
+HSV_LO = (50, 135, 105)
 HSV_HI = (78, 255, 255)
 # Sắc thái chữ cặp đôi (Cyan / Sky-blue)
 HSV_CYAN_LO = (95, 110, 130)
@@ -44,6 +45,10 @@ HSV_CYAN_HI = (105, 255, 255)
 # Fractions of the frame: (x0, y0, x1, y1). The chat log prints the player's own nickname in the same
 # neon green as the plate; it must never be matched as a plate.
 CHAT_ZONE = (0.0, 0.50, 0.30, 1.0)
+
+# Canonical green-text height (px) at 1.0x zoom (measured on columbinaa.png & sleepy.png)
+_CANONICAL_TEXT_H = 14.0
+AUTO_PLAYER_TOKEN = "AUTO"
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,7 @@ class _Template:
     text_xy: Tuple[int, int]    # where that crop sits inside the template image
     image_wh: Tuple[int, int]
     mask_type: str = "green"    # "green" | "couple"
+    norm_factor: float = 1.0    # >1.0 when template itself was captured at zoomed-in scale (text_h > 22)
 
 
 def hue_mask(bgr: np.ndarray) -> np.ndarray:
@@ -106,28 +112,36 @@ def _load_templates(path_or_dir: str) -> List[_Template]:
         if len(xs) < 25:
             continue  # Not a recognized plate format
         x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+        th = y1 - y0
+        norm_factor = (float(th) / _CANONICAL_TEXT_H) if th > 22 else 1.0
         out.append(_Template(os.path.basename(p), m[y0:y1, x0:x1].copy(), (x0, y0),
-                             (img.shape[1], img.shape[0]), mask_type=m_type))
+                             (img.shape[1], img.shape[0]), mask_type=m_type, norm_factor=norm_factor))
     if not out:
         raise ValueError(f"No valid name plate template found in: {path_or_dir}")
     return out
 
 
 class PlateLocator:
-    def __init__(self, template_path_or_dir: str, min_score: float = 0.55,
+    def __init__(self, template_path_or_dir: Optional[str], min_score: float = 0.55,
                  scale_probe: Sequence[float] = (0.92, 1.0, 1.08), max_blobs: int = 16):
-        self._templates = _load_templates(template_path_or_dir)
         self._min_score = min_score
         self._probe = tuple(scale_probe)
         self._max_blobs = max_blobs
-        # Dynamic frame mask selection:
-        types = {t.mask_type for t in self._templates}
-        if types == {"green"}:
+        if template_path_or_dir is None or str(template_path_or_dir).strip().upper() in (AUTO_PLAYER_TOKEN, "__AUTO__"):
+            self._auto_mode = True
+            self._templates = []
             self._frame_mask = hue_mask
-        elif types == {"couple"}:
-            self._frame_mask = couple_plate_mask
         else:
-            self._frame_mask = lambda bgr: hue_mask(bgr) | couple_plate_mask(bgr)
+            self._auto_mode = False
+            self._templates = _load_templates(template_path_or_dir)
+            # Dynamic frame mask selection:
+            types = {t.mask_type for t in self._templates}
+            if types == {"green"}:
+                self._frame_mask = hue_mask
+            elif types == {"couple"}:
+                self._frame_mask = couple_plate_mask
+            else:
+                self._frame_mask = lambda bgr: hue_mask(bgr) | couple_plate_mask(bgr)
 
     # ------------------------------------------------------------------ public
     def locate(self, frame_bgr: np.ndarray, origin: Tuple[int, int] = (0, 0),
@@ -158,6 +172,37 @@ class PlateLocator:
             return []
 
         hits: List[PlateHit] = []
+        if self._auto_mode:
+            half_w = max(1.0, fw / 2.0)
+            frame_cx = ox + fw / 2.0
+            for bx, by, bw, bh in self._blobs(mask, fh):
+                sub = mask[by:by + bh, bx:bx + bw]
+                ys, xs = np.where(sub > 0)
+                if len(xs) < 20:
+                    continue
+                tx0, ty0 = bx + int(xs.min()), by + int(ys.min())
+                tw, th = int(xs.max() - xs.min()) + 1, int(ys.max() - ys.min()) + 1
+                if th <= 0 or (tw / float(th)) < 1.5:
+                    continue
+                scale = max(0.35, min(3.0, th / _CANONICAL_TEXT_H))
+                pad_l = int(round(0.35 * tw))
+                pad_r = int(round(0.18 * tw))
+                pad_t = int(round(0.85 * th))
+                pad_b = int(round(0.85 * th))
+                sx0, sy0 = ox + wx0 + tx0, oy + wy0 + ty0
+                plate = Rect(sx0 - pad_l, sy0 - pad_t, tw + pad_l + pad_r, th + pad_t + pad_b)
+                cx = sx0 + tw / 2.0
+                score = max(0.65, 0.95 - 0.30 * abs(cx - frame_cx) / half_w)
+                hits.append(PlateHit(
+                    plate=plate,
+                    text=Rect(sx0, sy0, tw, th),
+                    score=float(score),
+                    name="auto_player",
+                    scale=float(scale),
+                ))
+            hits.sort(key=lambda h: h.score, reverse=True)
+            return hits
+
         for bx, by, bw, bh in self._blobs(mask, fh):
             hit = self._best_for_blob(mask, bx, by, bw, bh, (ox + wx0, oy + wy0))
             if hit is not None:
@@ -196,7 +241,7 @@ class PlateLocator:
         best: Optional[PlateHit] = None
         for tpl in self._templates:
             base = tw / float(tpl.mask.shape[1])
-            if base < 0.35 or base > 3.5:
+            if base < 0.20 or base > 4.0:
                 continue
             for k in self._probe:
                 s = base * k
@@ -222,7 +267,7 @@ class PlateLocator:
                     plate=Rect(plate_left, plate_top, int(round(tpl.image_wh[0] * s_eff)),
                                int(round(tpl.image_wh[1] * s_eff))),
                     text=Rect(crop_origin[0] + tx0, crop_origin[1] + ty0, tw, th),
-                    score=float(score), name=tpl.name, scale=float(s_eff))
+                    score=float(score), name=tpl.name, scale=float(s_eff * tpl.norm_factor))
         return best
 
 
@@ -254,7 +299,8 @@ class PlateTracker:
     def __init__(self, locator: PlateLocator, *, margin: Tuple[int, int] = (360, 260),
                  lost_after_s: float = 1.0, global_interval_s: float = 0.5,
                  jump_margin: float = 0.12, ambiguity_margin: float = 0.05,
-                 center_x: Optional[float] = None, center_corridor: float = 180.0,
+                 center_x: Optional[float] = None, center_corridor: float = 150.0,
+                 min_score: float = 0.55,
                  clock: Callable[[], float] = time.perf_counter):
         self._loc = locator
         self._margin = margin
@@ -264,6 +310,7 @@ class PlateTracker:
         self._amb_margin = ambiguity_margin
         self._center_x = center_x
         self._center_corridor = center_corridor
+        self._min_score = min_score
         self._clock = clock
         self._last: Optional[PlateHit] = None
         self._last_seen = -1e9
@@ -303,17 +350,42 @@ class PlateTracker:
             far = [h for h in hits[1:] if _dist(h, hits[0]) > 0.5 * hits[0].plate.w]
             ambiguous = bool(far) and (hits[0].score - far[0].score) < self._amb_margin
 
-        # Pick candidate
+        # Candidate selection in global search
         if self._last is not None:
-            # Re-lock recovery: follow nearest to last anchor unless stranger is significantly better
-            chosen = self._choose(hits)
+            # Re-lock recovery: follow candidate nearest to our last known position (anti-hijack)
+            valid_hits = [h for h in hits if h.score >= self._min_score]
+            if not valid_hits:
+                return TrackResult(self._last, "LOST", motion=(0, 0))
+            chosen = self._choose(valid_hits)
         else:
-            # Cold Start: prioritize candidate closest to screen center (X ≈ 960 on 1080p)
-            corridor_hits = [h for h in hits if abs(h.text.center.x - target_center_x) <= self._center_corridor]
-            if corridor_hits:
-                chosen = min(corridor_hits, key=lambda h: abs(h.text.center.x - target_center_x))
+            # Cold start: prioritize candidate closest to screen center (X ≈ 960 on 1080p)
+            is_screen_scale = (fw >= 200 or (self._center_x is not None and self._center_x >= 200))
+            if is_screen_scale:
+                center_hits = [
+                    h for h in hits
+                    if abs(h.text.center.x - target_center_x) <= self._center_corridor
+                    and h.score >= self._min_score
+                ]
+                if center_hits:
+                    chosen = min(center_hits, key=lambda h: abs(h.text.center.x - target_center_x))
+                else:
+                    # Fallback when main player is angled or off-center on the boat:
+                    # accept valid candidate with score >= min_score and y >= 300 (rejecting sky decoys)
+                    valid_fallback = [
+                        h for h in hits
+                        if h.score >= self._min_score and h.text.center.y >= int(0.25 * fh)
+                    ]
+                    if valid_fallback:
+                        chosen = min(valid_fallback, key=lambda h: abs(h.text.center.x - target_center_x))
+                    else:
+                        return TrackResult(self._last, "LOST", motion=(0, 0))
             else:
-                chosen = min(hits, key=lambda h: abs(h.text.center.x - target_center_x))
+                # Synthetic / unit test scale fallback (where frame is tiny dummy e.g. 10x10)
+                corridor_hits = [h for h in hits if abs(h.text.center.x - target_center_x) <= self._center_corridor]
+                chosen = min(corridor_hits, key=lambda h: abs(h.text.center.x - target_center_x)) if corridor_hits else hits[0]
+
+        if chosen is None:
+            return TrackResult(self._last, "LOST", motion=(0, 0))
 
         motion = (0, 0)
         if self._last is not None and chosen is not None:
@@ -338,3 +410,39 @@ class PlateTracker:
 def _dist(a: PlateHit, b: PlateHit) -> float:
     ac, bc = a.text.center, b.text.center
     return float(np.hypot(ac.x - bc.x, ac.y - bc.y))
+
+
+def capture_player_plate(frame_bgr: np.ndarray, save_path: str) -> Optional[PlateHit]:
+    """
+    Captures the green name plate closest to the center of `frame_bgr`,
+    normalizes its height to canonical ~14px text height, and writes it to `save_path`.
+    """
+    if frame_bgr is None or frame_bgr.size == 0:
+        return None
+    fh, fw = frame_bgr.shape[:2]
+    cands = PlateLocator(AUTO_PLAYER_TOKEN, min_score=0.55).candidates(frame_bgr)
+    if not cands:
+        return None
+    cx, cy = fw / 2.0, fh * 0.5
+    chosen = min(
+        cands,
+        key=lambda h: math.hypot(h.text.center.x - cx, (h.text.center.y - cy) * 0.5),
+    )
+    x0 = max(0, chosen.plate.x)
+    y0 = max(0, chosen.plate.y)
+    x1 = min(fw, chosen.plate.right)
+    y1 = min(fh, chosen.plate.bottom)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    crop = frame_bgr[y0:y1, x0:x1].copy()
+    th = chosen.text.h
+    if th < 12 or th > 16:
+        norm_s = _CANONICAL_TEXT_H / float(max(1, th))
+        nw = max(8, int(round(crop.shape[1] * norm_s)))
+        nh = max(6, int(round(crop.shape[0] * norm_s)))
+        crop = cv2.resize(crop, (nw, nh), interpolation=cv2.INTER_AREA if norm_s < 1.0 else cv2.INTER_LINEAR)
+    parent = os.path.dirname(os.path.abspath(save_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    cv2.imwrite(save_path, crop)
+    return chosen

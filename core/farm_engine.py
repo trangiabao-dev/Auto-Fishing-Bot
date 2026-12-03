@@ -291,8 +291,8 @@ class FarmEngine:
         cy = random.randint(ry + my, ry + rh - my)
         self.input_sim.click(cx, cy)
 
-    def click_hud_harvest_button(self, hit: Tuple[int, int, int, int]) -> None:
-        """Clicks inside the circular green 'Thu hoạch' HUD button."""
+    def click_hud_harvest_button(self, hit: Tuple[int, int, int, int], frame_width: Optional[int] = None) -> None:
+        """Clicks inside the circular green 'Thu hoạch' HUD button with Negative Zone guard."""
         rx, ry, rw, rh = hit
         if rw < 70:  # Core template hit
             cx = rx + rw // 2 + random.randint(-6, 6)
@@ -300,10 +300,16 @@ class FarmEngine:
         else:  # Legacy full box hit
             cx = rx + int(46 * rw / 90.0) + random.randint(-8, 8)
             cy = ry + int(38 * rh / 115.0) + random.randint(-8, 8)
+
+        # Defense-in-depth: if frame_width is provided and target falls in negative zone, veto!
+        if frame_width and cx < int(frame_width * 0.40):
+            self._log(f"⚠️ [VÙNG CẤM AN TOÀN] Từ chối click nút Thu hoạch tại X={cx} vì nằm trong khu vực chat/joystick (X < 40%)!")
+            return
+
         self.input_sim.click(cx, cy)
 
-    def click_hud_sell_button(self, hit: Tuple[int, int, int, int]) -> None:
-        """Clicks inside the circular pink/red 'Bán' HUD button."""
+    def click_hud_sell_button(self, hit: Tuple[int, int, int, int], frame_width: Optional[int] = None) -> None:
+        """Clicks inside the circular pink/red 'Bán' HUD button with Negative Zone guard."""
         rx, ry, rw, rh = hit
         if rw < 70:  # Core template hit
             cx = rx + rw // 2 + random.randint(-6, 6)
@@ -311,6 +317,12 @@ class FarmEngine:
         else:  # Legacy full box hit
             cx = rx + int(48 * rw / 90.0) + random.randint(-8, 8)
             cy = ry + int(42 * rh / 115.0) + random.randint(-8, 8)
+
+        # Defense-in-depth: if frame_width is provided and target falls in negative zone, veto!
+        if frame_width and cx < int(frame_width * 0.40):
+            self._log(f"⚠️ [VÙNG CẤM AN TOÀN] Từ chối click nút Bán tại X={cx} vì nằm trong khu vực chat/joystick (X < 40%)!")
+            return
+
         self.input_sim.click(cx, cy)
 
     # =========================================================================
@@ -375,7 +387,7 @@ class FarmEngine:
             if hit_b2:
                 self._set_state(FarmState.OPENING_HARVEST)
                 self._log("🌾 [BƯỚC 2] Thấy nút 'Thu hoạch' trên HUD! Bấm mở bảng nông sản...")
-                self.click_hud_harvest_button(hit_b2)
+                self.click_hud_harvest_button(hit_b2, frame_width=frame.shape[1])
                 time.sleep(1.0)
                 f_check, _ = self.capturer.capture(None)
                 if (self.find_template(f_check, "btn_loc", threshold=0.68) or
@@ -391,7 +403,7 @@ class FarmEngine:
         if hit_b1:
             self._set_state(FarmState.TELEPORTING)
             self._log("🚀 [BƯỚC 1] Chưa ở trước Oliver: Thấy nút 'Bán' (Hình 1) trên HUD! Bấm để dịch chuyển nhân vật tới trước mặt ông bán quả...")
-            self.click_hud_sell_button(hit_b1)
+            self.click_hud_sell_button(hit_b1, frame_width=frame.shape[1])
             time.sleep(2.2)
 
             # Đóng popup cửa hàng của Oliver nếu bị tự động bật lên khi dịch chuyển
@@ -407,7 +419,7 @@ class FarmEngine:
             if hit_b2:
                 self._set_state(FarmState.OPENING_HARVEST)
                 self._log("🌾 [BƯỚC 2] Đã dịch chuyển tới ông bán quả! Bấm nút 'Thu hoạch' mở bảng nông sản...")
-                self.click_hud_harvest_button(hit_b2)
+                self.click_hud_harvest_button(hit_b2, frame_width=f_check.shape[1])
                 self._teleported_to_oliver = True
                 time.sleep(1.0)
                 f_final, _ = self.capturer.capture(None)
@@ -422,7 +434,15 @@ class FarmEngine:
 
         # Chưa thấy nút Bán và chưa ở Oliver
         self._log("⏳ [BƯỚC 1] Đang tìm nút 'Bán' (Hình 1) trên màn hình để dịch chuyển tới ông Oliver...")
-        time.sleep(0.4)
+        fails = getattr(self, "_consecutive_open_failures", 0) + 1
+        self._consecutive_open_failures = fails
+        if fails >= 4:
+            self._log("🛡️ [TỰ PHỤC HỒI] Nghi ngờ giao diện bị kẹt khung chat hoặc bàn phím ảo! Bấm ESC để đóng...")
+            self.input_sim.press_key("esc")
+            self._consecutive_open_failures = 0
+            time.sleep(0.5)
+        else:
+            time.sleep(0.4)
         return False
 
     def step_setup_filter(self, frame: np.ndarray, fruit_name: str) -> bool:
@@ -876,59 +896,69 @@ class FarmEngine:
                     return hit
         return None
 
-    def find_hud_sell_button(self, frame: np.ndarray, threshold: float = 0.58) -> Optional[Tuple[int, int, int, int]]:
+    def find_hud_sell_button(self, frame: np.ndarray, threshold: float = 0.70) -> Optional[Tuple[int, int, int, int]]:
         """
         Detects the circular pink/red 'Bán' button (Image 4 / B1) in HUD across resolutions and window sizes.
         Uses core icon template matching ('core_b1_ban') across adaptive scales.
         Falls back to legacy full template ('harvest_b1') if available.
-        Uses fast right-side ROI first, with full-frame fallback for windowed / non-standard screens.
+        Enforces strict Negative Zone (X >= 0.40 * width) to prevent false positives in chat/controls.
         """
         if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
             return None
 
         fh, fw = frame.shape[:2]
-        hud_roi = (int(fw * 0.40), int(fh * 0.01), int(fw * 0.60), int(fh * 0.95))
+        min_safe_x = int(fw * 0.40)
+        hud_roi = (min_safe_x, int(fh * 0.01), int(fw * 0.59), int(fh * 0.95))
 
         # 1. Fast right-side ROI
         hit = self.find_template(frame, "core_b1_ban", threshold=threshold, roi=hud_roi)
-        if hit:
+        if hit and (hit[0] + hit[2] // 2) >= min_safe_x:
             return hit
         hit = self.find_template(frame, "harvest_b1", threshold=threshold, roi=hud_roi)
-        if hit:
+        if hit and (hit[0] + hit[2] // 2) >= min_safe_x:
             return hit
 
-        # 2. Full-frame fallback
-        hit = self.find_template(frame, "core_b1_ban", threshold=threshold)
-        if hit:
+        # 2. Safe Fallback: strictly bounded to right 65% of screen; NEVER scans left half (chat / D-pad)
+        safe_fallback_roi = (int(fw * 0.35), int(fh * 0.01), int(fw * 0.64), int(fh * 0.98))
+        hit = self.find_template(frame, "core_b1_ban", threshold=threshold, roi=safe_fallback_roi)
+        if hit and (hit[0] + hit[2] // 2) >= min_safe_x:
             return hit
-        return self.find_template(frame, "harvest_b1", threshold=threshold)
+        hit = self.find_template(frame, "harvest_b1", threshold=threshold, roi=safe_fallback_roi)
+        if hit and (hit[0] + hit[2] // 2) >= min_safe_x:
+            return hit
+        return None
 
-    def find_hud_harvest_button(self, frame: np.ndarray, threshold: float = 0.58) -> Optional[Tuple[int, int, int, int]]:
+    def find_hud_harvest_button(self, frame: np.ndarray, threshold: float = 0.70) -> Optional[Tuple[int, int, int, int]]:
         """
         Detects the circular green 'Thu hoạch' button (Image 5 / B2) in HUD across resolutions and window sizes.
         Uses core icon template matching ('core_b2_harvest') across adaptive scales.
         Falls back to legacy full template ('harvest_b2') if available.
-        Uses fast right-side ROI first, with full-frame fallback for windowed / non-standard screens.
+        Enforces strict Negative Zone (X >= 0.40 * width) to prevent false positives in chat/controls.
         """
         if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
             return None
 
         fh, fw = frame.shape[:2]
-        hud_roi = (int(fw * 0.40), int(fh * 0.01), int(fw * 0.60), int(fh * 0.95))
+        min_safe_x = int(fw * 0.40)
+        hud_roi = (min_safe_x, int(fh * 0.01), int(fw * 0.59), int(fh * 0.95))
 
         # 1. Fast right-side ROI
         hit = self.find_template(frame, "core_b2_harvest", threshold=threshold, roi=hud_roi)
-        if hit:
+        if hit and (hit[0] + hit[2] // 2) >= min_safe_x:
             return hit
         hit = self.find_template(frame, "harvest_b2", threshold=threshold, roi=hud_roi)
-        if hit:
+        if hit and (hit[0] + hit[2] // 2) >= min_safe_x:
             return hit
 
-        # 2. Full-frame fallback
-        hit = self.find_template(frame, "core_b2_harvest", threshold=threshold)
-        if hit:
+        # 2. Safe Fallback: strictly bounded to right 65% of screen; NEVER scans left half (chat / D-pad)
+        safe_fallback_roi = (int(fw * 0.35), int(fh * 0.01), int(fw * 0.64), int(fh * 0.98))
+        hit = self.find_template(frame, "core_b2_harvest", threshold=threshold, roi=safe_fallback_roi)
+        if hit and (hit[0] + hit[2] // 2) >= min_safe_x:
             return hit
-        return self.find_template(frame, "harvest_b2", threshold=threshold)
+        hit = self.find_template(frame, "harvest_b2", threshold=threshold, roi=safe_fallback_roi)
+        if hit and (hit[0] + hit[2] // 2) >= min_safe_x:
+            return hit
+        return None
 
     def find_filter_button(self, frame: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
         """

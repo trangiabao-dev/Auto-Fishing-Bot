@@ -56,6 +56,23 @@ def test_plate_locator_single_template_isolation():
     assert cands_tef[0].plate.x == 500
 
 
+def test_plate_locator_sleepy_template():
+    sleepy_path = r"D:\ToolPT\assets\B2_DangCau\vat_neo_ten\sleepy.png"
+    assert os.path.exists(sleepy_path), "sleepy.png template must exist"
+
+    img_sleepy = cv2.imread(sleepy_path)
+    frame = np.full((1080, 1920, 3), 40, dtype=np.uint8)
+    frame[500:500+img_sleepy.shape[0], 900:900+img_sleepy.shape[1]] = img_sleepy
+
+    loc = PlateLocator(sleepy_path)
+    cands = loc.candidates(frame)
+    assert len(cands) == 1
+    assert cands[0].name == "sleepy.png"
+    assert cands[0].score >= 0.80
+    assert cands[0].plate.x == 900
+    assert cands[0].plate.y == 500
+
+
 def test_config_character_lock_persistence(tmp_path):
     cfg_file = str(tmp_path / "config.json")
     data = {

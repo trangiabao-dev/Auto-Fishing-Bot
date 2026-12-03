@@ -88,32 +88,52 @@ class CastButtonGuard:
         score: float,
         frame_gray: Optional[np.ndarray] = None,
         origin: Tuple[int, int] = (0, 0),
+        frame_wh: Optional[Tuple[int, int]] = None,
     ) -> CastVerificationResult:
         """
         Verifies if a detected phao candidate is legitimate or an argmax drift towards [X].
         """
-        dist = math.hypot(center[0] - self._anchor[0], center[1] - self._anchor[1])
-        x_btn_center = self.get_x_button_center()
+        if not self._calibrated and frame_wh is not None and frame_wh != (1920, 1080):
+            sx = frame_wh[0] / 1920.0
+            sy = frame_wh[1] / 1080.0
+            scale_r = min(sx, sy)
+            eff_anchor = (
+                int(round(self.DEFAULT_CENTER_1080P[0] * sx)),
+                int(round(self.DEFAULT_CENTER_1080P[1] * sy)),
+            )
+            x_btn_center = (
+                eff_anchor[0] + int(round(self.DEFAULT_X_OFFSET_1080P[0] * sx)),
+                eff_anchor[1] + int(round(self.DEFAULT_X_OFFSET_1080P[1] * sy)),
+            )
+            eff_keep_out_x = self._keep_out_x_radius * scale_r
+            eff_max_drift = self._max_drift * scale_r
+        else:
+            eff_anchor = self._anchor
+            x_btn_center = self.get_x_button_center()
+            eff_keep_out_x = self._keep_out_x_radius
+            eff_max_drift = self._max_drift
+
+        dist = math.hypot(center[0] - eff_anchor[0], center[1] - eff_anchor[1])
         dist_to_x = math.hypot(center[0] - x_btn_center[0], center[1] - x_btn_center[1])
 
         # 1. Proximity to [X] keep-out zone
-        if dist_to_x <= self._keep_out_x_radius:
+        if dist_to_x <= eff_keep_out_x:
             return CastVerificationResult(
                 valid=False,
                 score=score,
                 center=center,
                 dist_to_anchor=dist,
-                veto_reason=f"Candidate too close to [X] button ({dist_to_x:.1f}px <= {self._keep_out_x_radius}px)",
+                veto_reason=f"Candidate too close to [X] button ({dist_to_x:.1f}px <= {eff_keep_out_x:.1f}px)",
             )
 
         # 2. Anchor drift check
-        if score < 0.82 and dist > self._max_drift:
+        if score < 0.82 and dist > eff_max_drift:
             return CastVerificationResult(
                 valid=False,
                 score=score,
                 center=center,
                 dist_to_anchor=dist,
-                veto_reason=f"Argmax drift in weather: distance {dist:.1f}px > max {self._max_drift}px from anchor",
+                veto_reason=f"Argmax drift in weather: distance {dist:.1f}px > max {eff_max_drift:.1f}px from anchor",
             )
 
         # 3. If negative template [X] is available and frame provided, check if [X] matches better
@@ -129,7 +149,7 @@ class CastButtonGuard:
                     pass
 
         # Candidate is clean and reliable: calibrate anchor if score is high
-        if score >= 0.82:
+        if score >= 0.80:
             self.calibrate(center)
 
         return CastVerificationResult(valid=True, score=score, center=center, dist_to_anchor=dist)

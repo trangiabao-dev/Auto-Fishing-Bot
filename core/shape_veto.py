@@ -34,7 +34,7 @@ class CloudResult:
 
 
 def is_cloud_like(roi_bgr: np.ndarray, box: Rect, *, v_min: Optional[int] = None, s_max: int = 60, close: int = 7,
-                  min_w_ratio: float = 0.6, max_aspect: float = 1.5, min_fill: float = 0.5) -> CloudResult:
+                  min_w_ratio: float = 0.45, max_aspect: float = 1.5, min_fill: float = 0.5) -> CloudResult:
     """`box`: the template hit, in the coordinates of `roi_bgr` (local, not screen)."""
     h, w = roi_bgr.shape[:2]
     pad = int(1.2 * max(box.w, box.h))
@@ -69,7 +69,25 @@ def is_cloud_like(roi_bgr: np.ndarray, box: Rect, *, v_min: Optional[int] = None
         return CloudResult(False, None, None, None)          # no white blob under the hit
     i = int(counts.argmax())
     bx, by, bw, bh, area = (int(v) for v in stats[i])
+
+    # Open bright background (snow, pale floor/sky) spans across the crop border and most of its area,
+    # whereas a real thought bubble is a closed floating object bounded well inside the search window.
+    ch, cw = crop.shape[:2]
+    blob_mask = (labels == i)
+    border_px = np.concatenate([blob_mask[0, :], blob_mask[-1, :], blob_mask[:, 0], blob_mask[:, -1]])
+    border_frac = float(border_px.mean())
+    crop_cov = area / float(max(1, cw * ch))
+    if border_frac >= 0.35 or crop_cov >= 0.55:
+        return CloudResult(False, None, None, None)
+
     aspect, fill = bh / float(bw), area / float(bw * bh)
     blob = Rect(bx + win.x, by + win.y, bw, bh)
+
+    # Exclude character hair at the bottom of the head ROI when hit is an exclamation mark candidate
+    # Works across all zoom scales (relative ratio relative to ROI height h)
+    is_tall_excl = (box.h / float(max(1, box.w))) >= 1.8
+    if is_tall_excl and blob.bottom >= int(0.85 * h) and blob.y >= int(0.35 * h):
+        return CloudResult(False, None, None, None)
+
     like = aspect <= max_aspect and fill >= min_fill and bw >= min_w_ratio * box.w
     return CloudResult(like, blob, aspect, fill)

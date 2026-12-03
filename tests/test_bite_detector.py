@@ -87,6 +87,48 @@ class TestRealBitesOnEveryBackground:
         assert first is None
 
 
+class TestBrightAndSnowBackgrounds:
+    @pytest.mark.parametrize("bg,color", [
+        ((240, 232, 232), (160, 140, 250)),   # white snow + coral pink '!'
+        ((245, 215, 145), (120, 90, 235)),    # bright ice water + coral red '!'
+        ((245, 215, 145), (210, 130, 180)),   # bright ice water + purple '!'
+        ((245, 215, 145), (130, 225, 245)),   # bright ice water + yellow '!'
+    ])
+    def test_detected_on_white_snow_and_bright_ice_water(self, bg, color):
+        frames, onset = scene(bg, color)
+        _, first = run(frames, scale=1.0)
+        assert first is not None, "bite not detected on bright/snow background"
+        assert onset <= first <= onset + 3
+
+    def test_merged_stem_and_dot_near_bottom_badge_is_detected(self):
+        """Regression for clip 120834: stem + dot merged to ~74px at k=1.0 reaching near ROI bottom (y=188/190)."""
+        frames = []
+        for i in range(45):
+            f = background((240, 232, 232), size=(190, 237), seed=i)
+            # Static title badge bar at the bottom of ROI
+            cv2.rectangle(f, (30, 165), (207, 189), (220, 140, 230), -1)
+            if i >= 30:
+                # Capsule from y=114..188 (total height 74px, touching bottom badge)
+                ov = f.copy()
+                cx = 118
+                cv2.rectangle(ov, (cx - 9, 114), (cx + 9, 188), (150, 130, 245), -1)
+                f = cv2.addWeighted(ov, 0.85, f, 0.15, 0)
+            frames.append(f)
+        _, first = run(frames, scale=1.0)
+        assert first is not None and 30 <= first <= 33
+
+    def test_slightly_offset_bang_is_detected_while_far_neighbour_is_rejected(self):
+        # 14% horizontal offset (character angled) -> detected
+        frames_near, onset = scene((240, 232, 232), (160, 140, 250), cx=int(237 * 0.64))
+        _, first_near = run(frames_near, scale=1.0)
+        assert first_near is not None and onset <= first_near <= onset + 3
+
+        # 30% horizontal offset (neighbour) -> still rejected
+        frames_far, _ = scene((240, 232, 232), (160, 140, 250), cx=int(237 * 0.80))
+        _, first_far = run(frames_far, scale=1.0)
+        assert first_far is None
+
+
 class TestEverythingElseIsRejected:
     def test_static_decoration_already_there_never_triggers(self):
         def badge(f):                       # a pink title badge + a capsule-shaped static prop on the axis

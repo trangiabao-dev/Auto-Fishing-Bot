@@ -257,7 +257,17 @@ class InputSimulator:
         if ret == 0:
             ctypes.windll.user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
 
-    def focus_game_window(self, titles: Tuple[str, ...] = ("Play Together", "PlayTogether")) -> bool:
+    def focus_game_window(
+        self,
+        titles: Tuple[str, ...] = (
+            "Play Together",
+            "PlayTogether",
+            "BlueStacks",
+            "LDPlayer",
+            "LdPlayer",
+            "dnplayer",
+        ),
+    ) -> bool:
         """
         Brings the game window to foreground to ensure SendInput keys are received.
         Excludes other apps (Antigravity, Chrome, IDE, Discord) that might have 'Play Together' in their title.

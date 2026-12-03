@@ -17,7 +17,7 @@ from core.static_veto import StaticVeto
 from core.outcome_recorder import attach_outcome_recorder
 from core.geometry import Rect
 from core.shape_veto import is_cloud_like
-from core.region_scan import RegionScanner, ScanTarget
+from core.region_scan import RegionScanner, ScanTarget, ScanHit
 from core.progress_watchdog import ProgressWatchdog
 from core.bite_detector import BiteDetector
 from core.bite_policy import TriggerPolicy
@@ -25,6 +25,7 @@ from core.cast_button_guard import CastButtonGuard
 from core.missed_catch_logger import MissedCatchLogger
 import os
 import cv2
+import numpy as np
 
 
 class BotState(Enum):
@@ -70,11 +71,20 @@ class BotEngine:
         self.stats = {"bite_seen": 0, "caught": 0, "missed_after_click": 0, "lost_before_bite": 0}
         self.recorder = StageTwoRecorder()  # Step 0: evidence for bite-detection debugging
 
+        # Control mode: "pc_keyboard" (default: 100% DirectInput F/Space) or "emulator_click" (LDPlayer/Android safe click)
+        fishing_cfg = config.get("fishing", {})
+        self.control_mode: str = str(fishing_cfg.get("control_mode", "pc_keyboard"))
+        self.emulator_mode: bool = (self.control_mode == "emulator_click")
+
         # Character locator: PlateLocator + PlateTracker (P1a: blob-based, hue-mask, adaptive zoom)
         name_tpl = config.get("templates", {}).get("b2_ten_nhan_vat", "assets/B2_DangCau/vat_neo_ten")
         name_thresh = config.get("thresholds", {}).get("b2_ten_nhan_vat", 0.60)
-        self.plate_locator = PlateLocator(name_tpl, min_score=name_thresh)
-        self.plate_tracker = PlateTracker(self.plate_locator)
+        selected_char = str(fishing_cfg.get("selected_character", ""))
+        if selected_char == "__AUTO__" or str(name_tpl).strip().upper() in ("AUTO", "__AUTO__"):
+            self.plate_locator = PlateLocator("AUTO", min_score=min(name_thresh, 0.55))
+        else:
+            self.plate_locator = PlateLocator(name_tpl, min_score=name_thresh)
+        self.plate_tracker = PlateTracker(self.plate_locator, center_x=None, center_corridor=150.0, min_score=min(name_thresh, 0.58))
         self.name_locator = self.plate_locator  # backward compatibility / telemetry fallback
 
         # P1b: Scale-aware '!' template bank & StaticVeto
@@ -84,9 +94,12 @@ class BotEngine:
         self.stats["static_vetoed"] = 0
         self.stats["shape_vetoed"] = 0
 
-        # P2: BiteDetector (không phụ thuộc màu) + chính sách triển khai: off | shadow | confirm | primary
+        # P2: BiteDetector (không phụ thuộc màu) + chính sách triển khai: off | shadow | confirm | primary | either
         bd_cfg = config.get("bite_detector", {})
-        self.bite_detector = BiteDetector(min_contrast=bd_cfg.get("min_contrast", 20.0))
+        self.bite_detector = BiteDetector(
+            diff_thresh=bd_cfg.get("diff_thresh", 20),
+            min_contrast=bd_cfg.get("min_contrast", 18.0),
+        )
         self.bite_policy = TriggerPolicy(bd_cfg.get("mode", "shadow"), bd_cfg.get("confirm_window_s", 0.6))
         self._reel_det_agreed = False
         for key in ("caught_det_agreed", "caught_det_missed", "miss_det_agreed", "miss_det_rejected"):
@@ -112,7 +125,7 @@ class BotEngine:
             ScanTarget("card_prompt",  tpls.get("b6_prompt_space", "assets/B6_GoiThe/prompt_space.png"), (0.35, 0.85, 0.65, 1.00), ths.get("b6_goi_the", 0.70)),
             ScanTarget("card_title",   tpls.get("b6_title_ketqua", "assets/B6_GoiThe/title_ketqua.png"), (0.35, 0.08, 0.65, 0.28), ths.get("b6_goi_the", 0.70)),
             ScanTarget("card_ok",      tpls.get("b6_btn_ok", "assets/B6_GoiThe/btn_ok_card.png"), (0.38, 0.68, 0.62, 0.92), ths.get("b6_goi_the", 0.70)),
-        ])
+        ], emulator_mode=self.emulator_mode)
         self.watchdog = ProgressWatchdog(timeout_s=90.0)
         self.cast_guard = CastButtonGuard()
 
@@ -131,6 +144,51 @@ class BotEngine:
         self._last_head_frame_at_bite: Optional[np.ndarray] = None
         self._last_bite_score: float = 0.0
         self._last_bite_tpl: str = "N/A"
+
+    def set_control_mode(self, mode: str) -> None:
+        """Switches between 'pc_keyboard' (DirectInput F/Space) and 'emulator_click' (LDPlayer safe click)."""
+        self.control_mode = mode if mode in ("pc_keyboard", "emulator_click") else "pc_keyboard"
+        self.emulator_mode = (self.control_mode == "emulator_click")
+        if hasattr(self, "scanner") and self.scanner is not None:
+            self.scanner.set_emulator_mode(self.emulator_mode)
+
+    @staticmethod
+    def _is_genuine_bag_full(
+        frame_bgr: np.ndarray,
+        origin: Tuple[int, int],
+        hit_toast: ScanHit,
+        hit_speech: ScanHit,
+    ) -> Tuple[bool, Optional[ScanHit]]:
+        """
+        Verifies bag-full matches using patch contrast & luminance checks so flat dark or white
+        emulator dialogs cannot trigger a false bag-full stop.
+        """
+        fh, fw = frame_bgr.shape[:2]
+        for kind, hit in (("toast", hit_toast), ("speech", hit_speech)):
+            if not hit.found:
+                continue
+            min_score = 0.72 if kind == "toast" else 0.75
+            if hit.score < min_score:
+                continue
+            lx = max(0, hit.x - origin[0])
+            ly = max(0, hit.y - origin[1])
+            rx = min(fw, lx + hit.w)
+            ry = min(fh, ly + hit.h)
+            if rx <= lx or ry <= ly:
+                continue
+            patch = frame_bgr[ly:ry, lx:rx]
+            gray = patch if patch.ndim == 2 else cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
+            std_val = float(gray.std())
+            min_val = int(gray.min())
+            max_val = int(gray.max())
+            mean_val = float(gray.mean())
+            if kind == "toast":
+                if std_val >= 18.0 and mean_val <= 165.0 and max_val >= 120:
+                    return True, hit
+            else:
+                if std_val >= 35.0 and max_val >= 170 and min_val <= 115:
+                    return True, hit
+        return False, None
 
     @staticmethod
     def _clamp_region(region, frame, offset):
@@ -338,24 +396,23 @@ class BotEngine:
         4. Nút quăng cần -> Vào BƯỚC 1
         """
         full_frame, offset = self.capturer.capture(None)
+        hits = self.scanner.scan(full_frame, origin=offset)
 
-        first = self.scanner.first_found(
-            full_frame,
-            ["bag_toast", "bag_speech", "repair_title", "done_title", "ok", "keep", "card_open", "card_prompt", "card_title", "card_ok", "reel", "cast"],
-            origin=offset
-        )
+        is_bag_full, bag_hit = self._is_genuine_bag_full(full_frame, offset, hits["bag_toast"], hits["bag_speech"])
+        if is_bag_full and bag_hit is not None:
+            self._log(f"🛑 [TÚI ĐỒ ĐÃ ĐẦY] Phát hiện thông báo túi đầy ({bag_hit.score:.2f} - {bag_hit.template})! Dừng bot an toàn để bạn đi bán cá.")
+            try:
+                import winsound
+                winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+            except Exception:
+                pass
+            return BotState.STOPPED
 
-        if first is not None:
-            name, hit = first
-            if name in ("bag_toast", "bag_speech"):
-                self._log(f"🛑 [TÚI ĐỒ ĐÃ ĐẦY] Phát hiện thông báo túi đầy ({hit.score:.2f} - {hit.template})! Dừng bot an toàn để bạn đi bán cá.")
-                try:
-                    import winsound
-                    winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
-                except Exception:
-                    pass
-                return BotState.STOPPED
-            elif name in ("repair_title", "done_title", "ok"):
+        for name in ("repair_title", "done_title", "ok", "keep", "card_open", "card_prompt", "card_title", "card_ok", "reel", "cast"):
+            hit = hits[name]
+            if not hit.found:
+                continue
+            if name in ("repair_title", "done_title", "ok"):
                 self._log(f"🔍 [NGỮ CẢNH] Phát hiện bảng sửa cần ({hit.score:.2f} - {hit.template})! Vào BƯỚC SỬA CẦN.")
                 return BotState.STAGE_REPAIR
             elif name in ("keep", "card_open", "card_prompt", "card_title", "card_ok"):
@@ -370,7 +427,6 @@ class BotEngine:
                 self._log(f"🔍 [NGỮ CẢNH] Phát hiện nút quăng cần sẵn sàng ({hit.score:.2f} - {hit.template})! Vào BƯỚC 1 (Quăng cần).")
                 return BotState.STAGE_1
 
-        hits = self.scanner.scan(full_frame, origin=offset)
         self._log(f"🔍 [NGỮ CẢNH] Khởi động tuần tự: QuăngCần={hits['cast'].score:.2f}, GiậtCần={hits['reel'].score:.2f}, BảoQuản={hits['keep'].score:.2f}, SửaCần={hits['repair_title'].score:.2f}")
         return BotState.STAGE_1
 
@@ -422,7 +478,11 @@ class BotEngine:
             hold_max = delays.get("click_hold_duration_max_ms", 90)
             margin = delays.get("click_margin_px", 5)
 
-            self._set_state(self._auto_detect_state())
+            init_state = self._auto_detect_state()
+            self._set_state(init_state)
+            if init_state == BotState.STOPPED:
+                self.stop()
+                return
 
             while not self._stop_event.is_set():
                 if self._pause_event.is_set():
@@ -457,7 +517,8 @@ class BotEngine:
                         sc1 = self.scanner.scan(frame_full, origin=off_full)
 
                         # 0. ƯU TIÊN TUYỆT ĐỐI: Túi đồ đầy -> Dừng bot ngay lập tức
-                        if sc1["bag_toast"].found or sc1["bag_speech"].found:
+                        is_bag_full, _ = self._is_genuine_bag_full(frame_full, off_full, sc1["bag_toast"], sc1["bag_speech"])
+                        if is_bag_full:
                             self._log("🛑 [TÚI ĐỒ ĐÃ ĐẦY] Game báo túi đã đầy! Dừng bot an toàn để bạn đi bán cá.")
                             try:
                                 import winsound
@@ -490,7 +551,11 @@ class BotEngine:
                         if sc1["cast"].found:
                             cast_hit = sc1["cast"]
                             cand_center = (cast_hit.x + cast_hit.w // 2, cast_hit.y + cast_hit.h // 2)
-                            verify_res = self.cast_guard.verify_candidate(cand_center, cast_hit.score)
+                            verify_res = self.cast_guard.verify_candidate(
+                                cand_center,
+                                cast_hit.score,
+                                frame_wh=(frame_full.shape[1], frame_full.shape[0]),
+                            )
                             if not verify_res.valid:
                                 self._log(f"⚠️ [CHẶN CLICK NHẦM] Từ chối vị trí quăng cần tại {cand_center} ({verify_res.veto_reason})")
                                 time.sleep(0.04)
@@ -503,7 +568,11 @@ class BotEngine:
                             cast_attempt += 1
                             self.input_sim.focus_game_window()
 
-                            if cast_attempt == 1:
+                            if self.control_mode == "emulator_click":
+                                safe_x, safe_y = self.cast_guard.get_safe_click_point(cand_center)
+                                self._log(f" -> [GIẢ LẬP] Đã thấy nút Quăng Cần ({match1.template_name}, {match1.confidence:.2f}). Click an toàn tại ({safe_x}, {safe_y})...")
+                                self.input_sim.click(safe_x, safe_y, hold_min_ms=hold_min, hold_max_ms=hold_max)
+                            elif cast_attempt == 1:
                                 self._log(f" -> Đã thấy nút Quăng Cần ({match1.template_name}, độ khớp {match1.confidence:.2f}). Bấm phím F để quăng cần (DirectInput, né chuột 100%)...")
                                 self.input_sim.press_key("f", hold_min_ms=60, hold_max_ms=100)
                             else:
@@ -515,7 +584,7 @@ class BotEngine:
                             post_cast_start = time.time()
                             cast_confirmed = False
                             cast_disappear_count = 0
-                            while (time.time() - post_cast_start) < 1.4:
+                            while (time.time() - post_cast_start) < 1.8:
                                 if self._stop_event.is_set() or self._pause_event.is_set():
                                     break
                                 time.sleep(0.06)
@@ -523,7 +592,8 @@ class BotEngine:
                                 sc_post = self.scanner.scan(f_post, origin=o_post)
 
                                 # 0. Túi đồ đã đầy (game hiện thông báo ngay sau khi bấm F)
-                                if sc_post["bag_toast"].found or sc_post["bag_speech"].found:
+                                is_post_full, _ = self._is_genuine_bag_full(f_post, o_post, sc_post["bag_toast"], sc_post["bag_speech"])
+                                if is_post_full:
                                     self._log("🛑 [TÚI ĐỒ ĐÃ ĐẦY SAU KHI THẢ CẦN] Game báo 'Không thể bắt cá vì túi đã đầy'! Dừng bot an toàn để bạn đi bán cá.")
                                     try:
                                         import winsound
@@ -643,6 +713,9 @@ class BotEngine:
                     self.bite_detector.reset()
                     self.bite_policy.reset()
                     last_det_hit = None
+                    active_cloud_box: Optional[Rect] = None
+                    active_cloud_time: float = -1e9
+                    lost_start_time: Optional[float] = None
                     self.recorder.begin_cast(effective_region, {"thresh2": thresh2})
                     self._log(f"[{self.state.value}] Đang canh chừng Dấu Chấm Than (tần số cao, tối đa {timeout_sec}s)...")
 
@@ -694,7 +767,11 @@ class BotEngine:
                                 scan_count=scan_count,
                             )
                             self._log(f"📸 [GHI NHẬN HỤT CÁ] Đã chụp ảnh và lưu bộ debug vào 'debug_hut_ca' (Mã: {case_id})")
-                            self._set_state(self._auto_detect_state())
+                            init_state = self._auto_detect_state()
+                            self._set_state(init_state)
+                            if init_state == BotState.STOPPED:
+                                self.stop()
+                                return
                             break
 
                         # Re-locate the character every 0.5s: camera/character may move after the cast.
@@ -706,17 +783,22 @@ class BotEngine:
                             # 1. Định vị nhân vật qua PlateTracker (P1a: hue-mask, blob-based, windowed)
                             track_res = self.plate_tracker.update(full_frame, full_offset)
                             if track_res.state == "LOST":
-                                self.static_veto.reset()
                                 self.bite_detector.reset()
+                                if lost_start_time is None:
+                                    lost_start_time = now
+                                elif (now - lost_start_time) > 1.5:
+                                    self.static_veto.reset()
+                            else:
+                                lost_start_time = None
                             if track_res.ambiguous:
                                 self._log(" -> [CẢNH BÁO] Phát hiện nhiều người chơi có tên màu xanh tương tự. Giữ nguyên mục tiêu hiện tại.")
                             loc = track_res.hit
                             if (track_res.state == "TRACKING" or effective_region is None or is_first_locate) and loc is not None:
-                                # P1b: scaled_head_roi theo zoom của camera (above=145px để ôm sát đầu, pad_x=12 gọn gàng)
-                                s_roi = scaled_head_roi(loc.plate, loc.scale, above=145, pad_x=12)
-                                # Giới hạn bề ngang tối đa 135px quanh trục giữa để loại trừ triệt để người lạ đứng chen chúc
+                                # P1b: scaled_head_roi theo zoom của camera (above=230px để bao trọn cả danh hiệu badge như Casanova trên đầu, below=24 để không cắt sát chấm dưới dấu '!', pad_x=45 để bao quát cả khi dấu '!' lệch sang bên)
+                                s_roi = scaled_head_roi(loc.plate, loc.scale, above=230, below=24, pad_x=45)
+                                # Mở rộng bề ngang lên 190px quanh trục bảng tên để bao trọn dấu '!' khi nhân vật quay nghiêng hoặc cầm cần lệch một bên
                                 cx = loc.plate.x + loc.plate.w // 2
-                                max_w = int(round(135 * loc.scale))
+                                max_w = int(round(190 * loc.scale))
                                 if s_roi.w > max_w:
                                     s_roi = Rect(cx - max_w // 2, s_roi.y, max_w, s_roi.h)
                                 new_roi = self._clamp_region(s_roi.to_tuple(), full_frame, full_offset)
@@ -730,14 +812,22 @@ class BotEngine:
                                     pending_jump_roi = None
                                 else:
                                     dist = math.hypot(new_roi[0] - effective_region[0], new_roi[1] - effective_region[1])
-                                    if dist <= 35:
-                                        # Dao động vi mô / camera rung nhẹ: bám theo mượt mà, KHÔNG reset bộ đếm thời gian
+                                    # Fast-Track trục giữa: Nếu ứng viên có score cao (>= 0.75) và tọa độ tâm nằm sát trục giữa màn hình hiện tại
+                                    # thì 100% là nhân vật chính chủ trên thuyền, cập nhật tức thì không cần chờ streak!
+                                    frame_cx = full_offset[0] + full_frame.shape[1] / 2.0
+                                    is_center_player = (loc.score >= 0.75 and abs(cx - frame_cx) <= 0.08 * full_frame.shape[1])
+                                    if dist <= 35 or is_center_player:
+                                        if is_center_player and dist > 35:
+                                            self._log(f" -> [ĐỊNH VỊ NHANH] Cập nhật ngay vị trí nhân vật chính chủ trên thuyền: vùng đầu = {new_roi}")
+                                            last_roi_move_time = now
+                                            self.bite_detector.reset()
                                         effective_region = self._last_good_head_roi = new_roi
                                         roi_jump_streak = 0
                                         pending_jump_roi = None
                                     else:
                                         # Nhảy vị trí lớn (> 35px): Có thể do người lạ đi ngang hoặc xoay camera
-                                        if pending_jump_roi is not None and math.hypot(new_roi[0] - pending_jump_roi[0], new_roi[1] - pending_jump_roi[1]) <= 25:
+                                        # Mở rộng dung sai dập dềnh của sóng biển từ 25px lên 45px
+                                        if pending_jump_roi is not None and math.hypot(new_roi[0] - pending_jump_roi[0], new_roi[1] - pending_jump_roi[1]) <= 45:
                                             roi_jump_streak += 1
                                         else:
                                             roi_jump_streak = 1
@@ -761,6 +851,10 @@ class BotEngine:
                                 cand = self.matcher.match(action_roi, btn_path, threshold=reel_floor,
                                                           screen_offset=action_offset,
                                                           multi_scale=False)
+                                if not cand.found:
+                                    sc_reel = self.scanner.scan(full_frame, origin=full_offset, names=["reel"])["reel"]
+                                    if sc_reel.found:
+                                        cand = MatchResult(found=True, confidence=sc_reel.score, x=sc_reel.x, y=sc_reel.y, w=sc_reel.w, h=sc_reel.h, template_name=sc_reel.template)
                                 if cand.found:
                                     self._log(f" -> Đã định vị nút Giật Cần tại ({cand.x}, {cand.y}) {cand.w}x{cand.h} (độ khớp {cand.confidence:.2f})")
                                     reel_match = cand
@@ -769,7 +863,8 @@ class BotEngine:
                             if (now - start_wait_time) > 1.5:
                                 # ƯU TIÊN SỐ 1: Túi đầy, Bảng sửa cần hoặc Popup bảo quản đang mở
                                 sc2 = self.scanner.scan(full_frame, origin=full_offset, names=["bag_toast", "bag_speech", "repair_title", "repair_btn", "done_title", "ok", "keep", "cast"])
-                                if sc2["bag_toast"].found or sc2["bag_speech"].found:
+                                is_bag2, _ = self._is_genuine_bag_full(full_frame, full_offset, sc2["bag_toast"], sc2["bag_speech"])
+                                if is_bag2:
                                     self._log("🛑 [TÚI ĐỒ ĐÃ ĐẦY] Game báo túi đã đầy! Dừng bot an toàn để bạn đi bán cá.")
                                     try:
                                         import winsound
@@ -834,12 +929,15 @@ class BotEngine:
                                     break
 
                         if effective_region is None:
-                            # Never guess: without a located character there is nothing meaningful to scan.
-                            if now - last_warn_time > 5.0:
-                                self._log(" -> [CẢNH BÁO] Chưa định vị được nhân vật (tên bị che hoặc ngoài màn hình). Đang thử lại...")
-                                last_warn_time = now
-                            time.sleep(fast_scan_interval)
-                            continue
+                            if self._last_good_head_roi is not None:
+                                effective_region = self._last_good_head_roi
+                            else:
+                                # Never guess: without a located character there is nothing meaningful to scan.
+                                if now - last_warn_time > 5.0:
+                                    self._log(" -> [CẢNH BÁO] Chưa định vị được nhân vật (tên bị che hoặc ngoài màn hình). Đang thử lại...")
+                                    last_warn_time = now
+                                time.sleep(fast_scan_interval)
+                                continue
 
                         frame, offset = self.capturer.capture(effective_region)
                         last_head_frame = frame
@@ -856,7 +954,7 @@ class BotEngine:
                         if (now - start_wait_time) >= 1.5 and (now - last_roi_move_time) >= 0.6:
                             scale = loc.scale if loc is not None else 1.0
                             gray_strip = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                            bm = self.bite_bank.best_match(gray_strip, scale)
+                            bm = self.bite_bank.best_match(gray_strip, scale, roi_bgr=frame)
                             if bm is not None:
                                 top_matches_dict[bm.name] = max(top_matches_dict.get(bm.name, 0.0), bm.score)
                                 if bm.score > top_bite_score:
@@ -873,16 +971,50 @@ class BotEngine:
                                         best_candidate_reason = f"Điểm số ({bm.score:.2f}) thấp hơn ngưỡng kích hoạt ({thresh2:.2f})"
 
                             if bm is not None and bm.score >= thresh2:
+                                vetoed_reason = None
+                                # Tầng 1: Lọc biên an toàn ROI (dấu '!' thật không dính sát chạm cụt mép trên dưới < 2px)
+                                if bm.y < 2 or (bm.y + bm.h) > (frame.shape[0] - 2):
+                                    vetoed_reason = f"Bị loại do dính biên ROI (y={bm.y}, h={bm.h} trên ROI cao {frame.shape[0]})"
+                                    bm = None
+
+                                # Tầng 2: Kiểm tra độ dốc biên Sobel & độ tương phản nội vùng của icon '!'
+                                # Quét đa kênh BGR để không bị mù trước trường hợp màu đẳng độ chói (như hồ tím + icon hổ phách)
+                                if bm is not None:
+                                    patch_bgr = frame[bm.y:bm.y + bm.h, bm.x:bm.x + bm.w]
+                                    if patch_bgr.size > 0:
+                                        max_edge = 0.0
+                                        max_std = 0.0
+                                        for c in range(3):
+                                            ch = patch_bgr[:, :, c]
+                                            sx = cv2.Sobel(ch, cv2.CV_32F, 1, 0, ksize=3)
+                                            sy = cv2.Sobel(ch, cv2.CV_32F, 0, 1, ksize=3)
+                                            m = float(cv2.magnitude(sx, sy).max())
+                                            max_edge = max(max_edge, m)
+                                            max_std = max(max_std, float(ch.std()))
+                                        if max_edge < 25.0 or max_std < 5.0:
+                                            vetoed_reason = f"Bị loại do thiếu biên cạnh icon (edge_max={max_edge:.1f} < 25, std={max_std:.1f})"
+                                            bm = None
+
                                 # Guardrail B: Dấu '!' trong Play Together luôn là icon phát quang (V >= 135)
                                 # Bỏ qua vệt bùn tối / bóng râm / mặt nước ban đêm bị TM_CCOEFF_NORMED phóng đại
-                                patch_bgr = frame[bm.y:bm.y + bm.h, bm.x:bm.x + bm.w]
-                                vetoed_reason = None
-                                if patch_bgr.size > 0:
-                                    hsv_p = cv2.cvtColor(patch_bgr, cv2.COLOR_BGR2HSV)
-                                    max_v = int(hsv_p[:, :, 2].max())
-                                    if max_v < 135:
-                                        vetoed_reason = f"Bị loại bởi bộ lọc phát quang (Độ sáng V={max_v} < 135, nghi bóng râm/bùn tối)"
+                                if bm is not None:
+                                    patch_bgr = frame[bm.y:bm.y + bm.h, bm.x:bm.x + bm.w]
+                                    if patch_bgr.size > 0:
+                                        hsv_p = cv2.cvtColor(patch_bgr, cv2.COLOR_BGR2HSV)
+                                        max_v = int(hsv_p[:, :, 2].max())
+                                        if max_v < 135:
+                                            vetoed_reason = f"Bị loại bởi bộ lọc phát quang (Độ sáng V={max_v} < 135, nghi bóng râm/bùn tối)"
+                                            bm = None
+
+                                # Guardrail C: Xác thực sắc độ màu BGR (chống bẫy đẳng độ chói & nhiễu nền tóc/mặt nước phẳng)
+                                # Chỉ áp dụng với ứng viên thuận cực trung bình (score < 0.85). Nếu score >= 0.85 hoặc là ứng viên đảo cực trên tuyết trắng (đã qua bộ lọc lõi sáng + StaticVeto) thì không veto
+                                if bm is not None and not getattr(bm, "inverted", False) and hasattr(self, "bite_bank") and hasattr(self.bite_bank, "color_score") and bm.score < 0.85:
+                                    patch_bgr = frame[bm.y:bm.y + bm.h, bm.x:bm.x + bm.w]
+                                    c_score = self.bite_bank.color_score(patch_bgr, bm.name)
+                                    if c_score < 0.65:
+                                        vetoed_reason = f"Bị loại do sai màu sắc BGR (color_score={c_score:.2f} < 0.65, nghi nước phẳng/tóc)"
                                         bm = None
+
                                 if bm is not None:
                                     gx, gy = offset[0] + bm.x, offset[1] + bm.y
                                     veto_res = self.static_veto.is_static(Rect(gx, gy, bm.w, bm.h), bm.score, bm.template)
@@ -893,10 +1025,21 @@ class BotEngine:
                                     else:
                                         # P1d: Chặn bong bóng mong muốn/nhiệm vụ (cloud-like veto)
                                         cloud_res = is_cloud_like(frame, Rect(bm.x, bm.y, bm.w, bm.h))
-                                        if cloud_res.cloud_like:
+                                        hit_rect = Rect(bm.x, bm.y, bm.w, bm.h)
+                                        in_active_cloud = (active_cloud_box is not None and (now - active_cloud_time) < 2.0 and
+                                                           active_cloud_box.contains(hit_rect.center))
+
+                                        if cloud_res.cloud_like or in_active_cloud:
                                             self.stats["shape_vetoed"] = self.stats.get("shape_vetoed", 0) + 1
-                                            self._log(f" -> [CHẶN BONG BÓNG] Bỏ qua bong bóng mong muốn/nhiệm vụ (đám mây {cloud_res.blob.w}x{cloud_res.blob.h}, aspect {cloud_res.aspect:.2f})")
-                                            vetoed_reason = f"Bị chặn bởi CloudVeto (Bong bóng dạng mây {cloud_res.blob.w}x{cloud_res.blob.h})"
+                                            if cloud_res.cloud_like and cloud_res.blob is not None:
+                                                active_cloud_box = cloud_res.blob
+                                                active_cloud_time = now
+                                                self._log(f" -> [CHẶN BONG BÓNG] Bỏ qua bong bóng mong muốn/nhiệm vụ (đám mây {cloud_res.blob.w}x{cloud_res.blob.h}, aspect {cloud_res.aspect:.2f})")
+                                                vetoed_reason = f"Bị chặn bởi CloudVeto (Bong bóng dạng mây {cloud_res.blob.w}x{cloud_res.blob.h})"
+                                            else:
+                                                active_cloud_time = now
+                                                self._log(f" -> [CHẶN BONG BÓNG] Bỏ qua điểm chạm nằm trong vùng bong bóng đang duy trì ({bm.name} tại {bm.x}, {bm.y})")
+                                                vetoed_reason = "Bị chặn bởi CloudVeto (Trùng vùng bong bóng nhiệm vụ đang duy trì)"
                                         else:
                                             match2 = MatchResult(found=True, confidence=bm.score, x=gx, y=gy,
                                                                  w=bm.w, h=bm.h, template_name=bm.name)
@@ -926,7 +1069,11 @@ class BotEngine:
                                 match2 = MatchResult(found=True, confidence=1.0, x=offset[0] + d.x, y=offset[1] + d.y,
                                                      w=d.w, h=d.h, template_name="bite_detector")
                         else:
-                            match2 = MatchResult(found=False)
+                            # Nếu template có độ khớp vượt trội (>= 0.82) đã qua 3 tầng Guardrail Sobel & Biên thì vẫn cho phép giật độc lập
+                            if match2.found and match2.confidence >= 0.82:
+                                pass
+                            else:
+                                match2 = MatchResult(found=False)
 
                         scan_t = time.time()
                         if last_scan_t is not None:
@@ -974,10 +1121,25 @@ class BotEngine:
                                 multi_scale=False
                             )
 
-                        # Khi đã thấy '!', phím F giật cần trực tiếp mà không cần chờ nút giật cần
+                        # Khi đã thấy '!', PC dùng phím F (DirectInput), Giả lập LDPlayer click thẳng vào nút Giật Cần
                         self.watchdog.note_progress("reel")
-                        self._log(" -> KÍCH HOẠT: Bấm phím F để giật cần câu tức thì (DirectInput, phản xạ 0ms, né chuột 100%)!")
-                        self.input_sim.press_key("f", hold_min_ms=30, hold_max_ms=60)
+                        if self.control_mode == "emulator_click":
+                            if target_match is None or not target_match.found:
+                                ff_r, fo_r = self.capturer.capture(None)
+                                sr = self.scanner.scan(ff_r, origin=fo_r, names=["reel"])["reel"]
+                                if sr.found:
+                                    target_match = MatchResult(found=True, confidence=sr.score, x=sr.x, y=sr.y, w=sr.w, h=sr.h, template_name=sr.template)
+                            if target_match is not None and target_match.found:
+                                rx = target_match.x + target_match.w // 2 + random.randint(-6, 6)
+                                ry = target_match.y + target_match.h // 2 + random.randint(-6, 6)
+                                self._log(f" -> [GIẢ LẬP] KÍCH HOẠT: Click nút Giật Cần tại ({rx}, {ry})!")
+                                self.input_sim.click(rx, ry, hold_min_ms=30, hold_max_ms=60)
+                            else:
+                                self._log(" -> [GIẢ LẬP] Chưa định vị được nút Giật Cần, dự phòng bấm phím F...")
+                                self.input_sim.press_key("f", hold_min_ms=30, hold_max_ms=60)
+                        else:
+                            self._log(" -> KÍCH HOẠT: Bấm phím F để giật cần câu tức thì (DirectInput, phản xạ 0ms, né chuột 100%)!")
+                            self.input_sim.press_key("f", hold_min_ms=30, hold_max_ms=60)
 
                         # Chuyển sang STAGE 3
                         self._set_state(BotState.STAGE_3)
@@ -1014,7 +1176,11 @@ class BotEngine:
                         elapsed_st3 = now - start_stage3
                         if elapsed_st3 > timeout_stage3:
                             self._log("[HẾT GIỜ] Không tìm thấy nút Bảo Quản sau 10s! Tự động kiểm tra lại màn hình...")
-                            self._set_state(self._auto_detect_state())
+                            init_state = self._auto_detect_state()
+                            self._set_state(init_state)
+                            if init_state == BotState.STOPPED:
+                                self.stop()
+                                return
                             break
 
                         frame3, offset3 = self.capturer.capture(None)
@@ -1026,8 +1192,15 @@ class BotEngine:
                         if sc3["keep"].found:
                             self.watchdog.note_progress("keep")
                             self._log(f" -> Đã thấy popup Bảo Quản ({sc3['keep'].template}, độ khớp {sc3['keep'].score:.2f}).")
-                            self._log(" -> [AN TOÀN TUYỆT ĐỐI] Gửi phím SPACE để nhận cá (triệt tiêu 100% rủi ro click nhầm Khoe hoặc Bán)...")
-                            self.input_sim.press_key("space")
+                            if self.control_mode == "emulator_click":
+                                kh = sc3["keep"]
+                                kx = kh.x + int(kh.w * 0.65)
+                                ky = kh.y + int(kh.h * 0.50)
+                                self._log(f" -> [GIẢ LẬP] Click vùng lõi an toàn nút Bảo Quản tại ({kx}, {ky}) (né Khoe/Bán)...")
+                                self.input_sim.click(kx, ky, hold_min_ms=hold_min, hold_max_ms=hold_max)
+                            else:
+                                self._log(" -> [AN TOÀN TUYỆT ĐỐI] Gửi phím SPACE để nhận cá (triệt tiêu 100% rủi ro click nhầm Khoe hoặc Bán)...")
+                                self.input_sim.press_key("space")
                             self.stats["caught"] += 1
                             self.stats["caught_det_agreed" if self._reel_det_agreed else "caught_det_missed"] += 1
                             self._log_stats()
@@ -1106,7 +1279,8 @@ class BotEngine:
                             break
 
                         # 0. Túi đồ đã đầy
-                        if sc3["bag_toast"].found or sc3["bag_speech"].found:
+                        is_bag3, _ = self._is_genuine_bag_full(frame3, offset3, sc3["bag_toast"], sc3["bag_speech"])
+                        if is_bag3:
                             self._log("🛑 [TÚI ĐỒ ĐÃ ĐẦY] Game báo túi đã đầy! Dừng bot an toàn để bạn đi bán cá.")
                             try:
                                 import winsound
@@ -1131,8 +1305,14 @@ class BotEngine:
                                 head_roi_frame=self._last_head_frame_at_bite,
                                 head_roi_coords=self._last_good_head_roi,
                                 reason="Giật cần nhưng hụt cá / đứt dây (Thấy '!' nhưng không hiện popup Bảo Quản)",
-                                plate_info={"name": "columbinaa.png", "state": "REELED_MISSED"},
-                                bite_analysis={"threshold": 0.80, "top_score": self._last_bite_score, "top_template": self._last_bite_tpl},
+                                plate_info={
+                                    "name": self.plate_tracker._last.name if hasattr(self, "plate_tracker") and self.plate_tracker._last else "N/A",
+                                    "state": "REELED_MISSED",
+                                    "score": self.plate_tracker._last.score if hasattr(self, "plate_tracker") and self.plate_tracker._last else 0.0,
+                                    "plate": self.plate_tracker._last.plate.to_tuple() if hasattr(self, "plate_tracker") and self.plate_tracker._last else None,
+                                    "scale": self.plate_tracker._last.scale if hasattr(self, "plate_tracker") and self.plate_tracker._last else 1.0,
+                                },
+                                bite_analysis={"threshold": thresholds.get("b2_cham_than", 0.72), "top_score": self._last_bite_score, "top_template": self._last_bite_tpl},
                                 duration_s=elapsed_st3,
                                 scan_count=0,
                             )
@@ -1178,7 +1358,11 @@ class BotEngine:
                         while not self._stop_event.is_set() and not self._pause_event.is_set():
                             if (time.time() - start_repair) > 8.0:
                                 self._log("[HẾT GIỜ] Không tìm thấy nút sửa cần trong 8s. Tự động kiểm tra lại màn hình...")
-                                self._set_state(self._auto_detect_state())
+                                init_state = self._auto_detect_state()
+                                self._set_state(init_state)
+                                if init_state == BotState.STOPPED:
+                                    self.stop()
+                                    return
                                 break
 
                             frame_r, off_r = self.capturer.capture(None)
@@ -1221,24 +1405,45 @@ class BotEngine:
                         while not self._stop_event.is_set() and not self._pause_event.is_set():
                             if (time.time() - start_ok) > 8.0:
                                 self._log("[HẾT GIỜ] Không tìm thấy bảng hoàn thành trong 8s. Tự động kiểm tra lại màn hình...")
-                                self._set_state(self._auto_detect_state())
+                                init_state = self._auto_detect_state()
+                                self._set_state(init_state)
+                                if init_state == BotState.STOPPED:
+                                    self.stop()
+                                    return
                                 break
 
                             frame_ok, off_ok = self.capturer.capture(None)
                             sc_ok_hits = self.scanner.scan(frame_ok, origin=off_ok, names=["done_title", "ok"])
 
+                            btn_ok_match = None
                             modal2_present = sc_ok_hits["done_title"].found or sc_ok_hits["ok"].found
-                            if not modal2_present:
+                            if not modal2_present or self.control_mode == "emulator_click":
                                 m_title_ht = MatchResult(found=sc_ok_hits["done_title"].found, confidence=sc_ok_hits["done_title"].score,
                                                          x=sc_ok_hits["done_title"].x - off_ok[0], y=sc_ok_hits["done_title"].y - off_ok[1],
                                                          w=sc_ok_hits["done_title"].w, h=sc_ok_hits["done_title"].h, template_name=sc_ok_hits["done_title"].template)
                                 btn_ok_match = self._find_ok_button(frame_ok, title_match=m_title_ht, screen_offset=off_ok)
-                                modal2_present = btn_ok_match is not None and btn_ok_match.found
+                                if btn_ok_match is not None and btn_ok_match.found:
+                                    modal2_present = True
 
                             if modal2_present:
-                                self._log(" -> Đã phát hiện bảng 'Sửa chữa hoàn thành'. Bấm phím SPACE để xác nhận OK (DirectInput, né chuột 100%)...")
                                 self.input_sim.focus_game_window()
-                                self.input_sim.press_key("space", hold_min_ms=50, hold_max_ms=90)
+                                if self.control_mode == "emulator_click":
+                                    if sc_ok_hits["ok"].found:
+                                        okx = sc_ok_hits["ok"].x + sc_ok_hits["ok"].w // 2
+                                        oky = sc_ok_hits["ok"].y + sc_ok_hits["ok"].h // 2
+                                    elif btn_ok_match is not None and btn_ok_match.found:
+                                        okx = btn_ok_match.x + btn_ok_match.w // 2
+                                        oky = btn_ok_match.y + btn_ok_match.h // 2
+                                    else:
+                                        okx, oky = None, None
+                                    if okx is not None:
+                                        self._log(f" -> [GIẢ LẬP] Click nút OK sửa cần tại ({okx}, {oky})...")
+                                        self.input_sim.click(okx, oky, hold_min_ms=hold_min, hold_max_ms=hold_max)
+                                    else:
+                                        self.input_sim.press_key("space", hold_min_ms=50, hold_max_ms=90)
+                                else:
+                                    self._log(" -> Đã phát hiện bảng 'Sửa chữa hoàn thành'. Bấm phím SPACE để xác nhận OK (DirectInput, né chuột 100%)...")
+                                    self.input_sim.press_key("space", hold_min_ms=50, hold_max_ms=90)
                                 ok_clicked = True
                                 self.watchdog.note_progress("repair-ok")
                                 break

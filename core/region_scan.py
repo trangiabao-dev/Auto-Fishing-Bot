@@ -60,12 +60,17 @@ def _load_gray(path_or_dir: str) -> List[Tuple[str, np.ndarray]]:
 
 
 class RegionScanner:
-    def __init__(self, targets: Sequence[ScanTarget]):
+    def __init__(self, targets: Sequence[ScanTarget], emulator_mode: bool = False):
         self._targets: Dict[str, ScanTarget] = {t.name: t for t in targets}
         self._tpl: Dict[str, List[Tuple[str, np.ndarray]]] = {t.name: _load_gray(t.templates) for t in targets}
+        self._emulator_mode = bool(emulator_mode)
+        self._scaled_cache: Dict[Tuple[str, str, int], np.ndarray] = {}
         empty = [n for n, v in self._tpl.items() if not v]
         if empty:
             raise ValueError(f"No template images found for: {', '.join(empty)}")
+
+    def set_emulator_mode(self, enabled: bool) -> None:
+        self._emulator_mode = bool(enabled)
 
     def scan(self, frame_bgr: np.ndarray, origin: Tuple[int, int] = (0, 0),
              names: Optional[Iterable[str]] = None) -> Dict[str, ScanHit]:
@@ -82,19 +87,47 @@ class RegionScanner:
                 return n, hit
         return None
 
+    def _scaled_tpl(self, name: str, tname: str, tpl: np.ndarray, scale: float) -> Optional[np.ndarray]:
+        pct = int(round(scale * 100))
+        if abs(pct - 100) <= 2:
+            return tpl
+        key = (name, tname, pct)
+        cached = self._scaled_cache.get(key)
+        if cached is None:
+            s = pct / 100.0
+            nw, nh = int(round(tpl.shape[1] * s)), int(round(tpl.shape[0] * s))
+            if nw < 8 or nh < 8:
+                return None
+            cached = cv2.resize(tpl, (nw, nh), interpolation=cv2.INTER_AREA if s < 1.0 else cv2.INTER_LINEAR)
+            self._scaled_cache[key] = cached
+        return cached
+
     def _scan_one(self, gray: np.ndarray, origin: Tuple[int, int], name: str) -> ScanHit:
         t = self._targets[name]
         fh, fw = gray.shape[:2]
-        x0, y0, x1, y1 = int(fw * t.region[0]), int(fh * t.region[1]), int(fw * t.region[2]), int(fh * t.region[3])
+        reg = (0.65, 0.50, 1.00, 0.92) if (self._emulator_mode and name == "cast") else t.region
+        x0, y0, x1, y1 = int(fw * reg[0]), int(fh * reg[1]), int(fw * reg[2]), int(fh * reg[3])
         roi = gray[y0:y1, x0:x1]
         best = ScanHit(False, 0.0)
-        for tname, tpl in self._tpl[name]:
-            if roi.shape[0] < tpl.shape[0] or roi.shape[1] < tpl.shape[1]:
-                continue
-            _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED))
-            if np.isfinite(score) and score > best.score:
-                best = ScanHit(score >= t.threshold, float(score), origin[0] + x0 + loc[0], origin[1] + y0 + loc[1],
-                               tpl.shape[1], tpl.shape[0], tname)
+
+        if fh == 1080 and fw == 1920 and not self._emulator_mode:
+            scales: Tuple[float, ...] = (1.0,)
+        else:
+            base_s = fh / 1080.0
+            if self._emulator_mode:
+                scales = (base_s * 0.80, base_s * 0.90, base_s, base_s * 1.12)
+            else:
+                scales = (base_s * 0.92, base_s, base_s * 1.08)
+
+        for tname, tpl_orig in self._tpl[name]:
+            for sc in scales:
+                tpl = self._scaled_tpl(name, tname, tpl_orig, sc)
+                if tpl is None or roi.shape[0] < tpl.shape[0] or roi.shape[1] < tpl.shape[1]:
+                    continue
+                _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED))
+                if np.isfinite(score) and score > best.score:
+                    best = ScanHit(score >= t.threshold, float(score), origin[0] + x0 + loc[0], origin[1] + y0 + loc[1],
+                                   tpl.shape[1], tpl.shape[0], tname)
         return best
 
 

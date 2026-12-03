@@ -84,6 +84,14 @@ def build():
         os.remove(zip_file)
     shutil.make_archive(zip_out, 'zip', os.path.dirname(dist_dir), os.path.basename(dist_dir))
 
+    # Tự động cập nhật phím tắt ngoài Desktop để người dùng click ngay
+    exe_target = os.path.join(dist_dir, "AutoFishingBot.exe")
+    try:
+        from tools.update_desktop_shortcut import create_or_update_shortcut
+        create_or_update_shortcut(exe_target)
+    except Exception as e:
+        print(f"⚠️ Không thể cập nhật shortcut Desktop tự động: {e}")
+
     print(f"\n✅ ĐÓNG GÓI THÀNH CÔNG (TỐI ƯU DUNG LƯỢNG)!")
     print(f"📁 Thư mục chạy trực tiếp: {dist_dir}")
     print(f"📦 File nén mang đi máy khác: {zip_file} ({os.path.getsize(zip_file) / (1024*1024):.1f} MB)")

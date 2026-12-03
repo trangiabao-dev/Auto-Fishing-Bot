@@ -3,9 +3,9 @@
     "b1_quang_can": "assets/B1_QuangCan",
     "b2_giat_can": "assets/B2_DangCau",
     "b2_cham_than": "assets/B2_DangCau/dau_cham_than",
-    "b2_vat_neo": "assets/B2_DangCau/vat_neo_ten/columbinaa.png",
+    "b2_vat_neo": "assets/B2_DangCau/vat_neo_ten/archive/sleepy.png",
     "b3_bao_quan": "assets/B3_BaoQuan",
-    "b2_ten_nhan_vat": "assets/B2_DangCau/vat_neo_ten/columbinaa.png",
+    "b2_ten_nhan_vat": "assets/B2_DangCau/vat_neo_ten/archive/sleepy.png",
     "b4_sua_can_title": "assets/B4_SuaCan/title",
     "b4_sua_can_btn": "assets/B4_SuaCan/button",
     "b4_hoan_thanh_title": "assets/B4_SuaCan/title_hoan_thanh",
@@ -20,7 +20,7 @@
   "thresholds": {
     "b1_quang_can": 0.72,
     "b2_giat_can": 0.65,
-    "b2_cham_than": 0.8,
+    "b2_cham_than": 0.72,
     "b2_vat_neo": 0.7,
     "b3_bao_quan": 0.7,
     "b2_ten_nhan_vat": 0.65,
@@ -52,7 +52,13 @@
   },
   "bite_detector": {
     "mode": "either",
-    "min_contrast": 20.0,
-    "confirm_window_s": 0.6
+    "min_contrast": 18.0,
+    "diff_thresh": 20,
+    "confirm_window_s": 0.8
+  },
+  "fishing": {
+    "selected_character": "__AUTO__",
+    "character_locked": true,
+    "control_mode": "pc_keyboard"
   }
 }

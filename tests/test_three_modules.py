@@ -75,6 +75,62 @@ def test_cold_start_prioritizes_candidate_closest_to_x_960():
     assert abs(res.hit.text.center.x - 960) < abs(stranger_hit.text.center.x - 960)
 
 
+def test_cold_start_rejects_decoy_at_665_and_locks_boat_player_at_910():
+    """
+    Incident 17:37:39:
+    Decoy at (665, 276) with score 0.68 (|665 - 960| = 295 > 150).
+    Real boat player at (910, 381) with score 0.75 (|910 - 960| = 50 <= 150, score >= 0.72).
+    Cold start MUST pick the player at (910, 381) and reject the decoy.
+    """
+    dummy_frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+
+    decoy_hit = PlateHit(
+        plate=Rect(615, 276, 100, 20),
+        text=Rect(635, 276, 60, 15),  # center x = 665
+        score=0.68,
+        name="columbinaa.png",
+        scale=1.0,
+    )
+    boat_player_hit = PlateHit(
+        plate=Rect(860, 381, 100, 20),
+        text=Rect(880, 381, 60, 15),  # center x = 910
+        score=0.75,
+        name="columbinaa.png",
+        scale=1.0,
+    )
+
+    mock_loc = MockLocator([[decoy_hit, boat_player_hit]])
+    tracker = PlateTracker(mock_loc, center_x=960.0, center_corridor=150.0, min_score=0.72)
+
+    res = tracker.update(dummy_frame)
+    assert res.state == "TRACKING"
+    assert res.hit == boat_player_hit
+    assert res.hit.text.center.x == 910
+
+
+def test_cold_start_never_locks_on_decoy_alone():
+    """
+    If only the false decoy at (665, 276) with score 0.68 is detected,
+    tracker MUST NOT lock onto it and must remain in LOST state.
+    """
+    dummy_frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+
+    decoy_hit = PlateHit(
+        plate=Rect(615, 276, 100, 20),
+        text=Rect(635, 276, 60, 15),  # center x = 665
+        score=0.68,
+        name="columbinaa.png",
+        scale=1.0,
+    )
+
+    mock_loc = MockLocator([[decoy_hit]])
+    tracker = PlateTracker(mock_loc, center_x=960.0, center_corridor=150.0, min_score=0.72)
+
+    res = tracker.update(dummy_frame)
+    assert res.state == "LOST"
+    assert res.hit is None
+
+
 def test_sticky_anchor_persists_across_multiple_rounds():
     """
     Once locked, the anchor must remain sticky across updates.

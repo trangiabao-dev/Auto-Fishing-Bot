@@ -84,9 +84,12 @@ class AutoFishingApp:
 
         # Resolve active character template from config
         saved_char = self.config.get("fishing", {}).get("selected_character", "columbinaa.png")
-        archive_char_path = f"assets/B2_DangCau/vat_neo_ten/archive/{saved_char}"
-        fallback_char_path = f"assets/B2_DangCau/vat_neo_ten/{saved_char}"
-        active_char_path = archive_char_path if os.path.exists(archive_char_path) else fallback_char_path
+        if saved_char == "__AUTO__":
+            active_char_path = "AUTO"
+        else:
+            archive_char_path = f"assets/B2_DangCau/vat_neo_ten/archive/{saved_char}"
+            fallback_char_path = f"assets/B2_DangCau/vat_neo_ten/{saved_char}"
+            active_char_path = archive_char_path if os.path.exists(archive_char_path) else fallback_char_path
         if "templates" not in self.config:
             self.config["templates"] = {}
         self.config["templates"]["b2_ten_nhan_vat"] = active_char_path
@@ -329,7 +332,7 @@ class AutoFishingApp:
             bg="#1e1e2e"
         ).pack(side="left", padx=(0, 4))
 
-        self.char_list = get_available_characters()
+        self.char_list = [("✨ Tự động (Mọi nhân vật)", "__AUTO__")] + get_available_characters()
         self.char_display_to_file = {d: f for d, f in self.char_list}
         self.char_file_to_display = {f: d for d, f in self.char_list}
 
@@ -342,7 +345,7 @@ class AutoFishingApp:
             textvariable=self.char_var,
             values=[d for d, f in self.char_list],
             state="disabled",
-            width=20,
+            width=22,
             font=("Segoe UI", 8)
         )
         self.char_combo.pack(side="left", padx=4)
@@ -358,20 +361,65 @@ class AutoFishingApp:
             activebackground="#45475a",
             relief="flat",
             cursor="hand2",
-            padx=8,
+            padx=6,
             pady=1,
             command=self._toggle_character_lock
         )
-        self.btn_char_lock.pack(side="left", padx=4)
+        self.btn_char_lock.pack(side="left", padx=2)
+
+        self.btn_capture_char = tk.Button(
+            char_bar,
+            text="📷 Chụp tên",
+            font=("Segoe UI", 8, "bold"),
+            bg="#494d64",
+            fg="#cad3f5",
+            activebackground="#5b6078",
+            relief="flat",
+            cursor="hand2",
+            padx=6,
+            pady=1,
+            command=self._capture_new_character
+        )
+        self.btn_capture_char.pack(side="left", padx=2)
 
         self.lbl_char_note = tk.Label(
             char_bar,
-            text="Chỉ quét 1 tên" if self.is_char_locked.get() else "Chọn tên rồi khóa",
+            text="Tự nhận tên" if curr_file == "__AUTO__" else ("Chỉ quét 1 tên" if self.is_char_locked.get() else "Chọn tên rồi khóa"),
             font=("Segoe UI", 8),
             fg="#6e738d" if self.is_char_locked.get() else "#f5a97f",
             bg="#1e1e2e"
         )
         self.lbl_char_note.pack(side="right")
+
+        # Control Mode Bar (PC DirectInput vs LDPlayer Safe Click)
+        mode_bar = tk.Frame(self.container_fishing, bg="#1e1e2e", padx=8, pady=2, highlightbackground="#313244", highlightthickness=1)
+        mode_bar.pack(fill="x", padx=10, pady=(0, 3))
+
+        self.control_mode_var = tk.StringVar(value=self.config.get("fishing", {}).get("control_mode", "pc_keyboard"))
+        is_emu = (self.control_mode_var.get() == "emulator_click")
+        self.btn_control_mode = tk.Button(
+            mode_bar,
+            text="📱 Chế độ: Giả lập LDPlayer (Click an toàn)" if is_emu else "🖥️ Chế độ: PC (Phím F/Space)",
+            font=("Segoe UI", 8, "bold"),
+            bg="#f5a97f" if is_emu else "#313244",
+            fg="#181825" if is_emu else "#8aadf4",
+            activebackground="#45475a",
+            relief="flat",
+            cursor="hand2",
+            padx=8,
+            pady=1,
+            command=self._toggle_control_mode
+        )
+        self.btn_control_mode.pack(side="left")
+
+        self.lbl_mode_note = tk.Label(
+            mode_bar,
+            text="Click nút + hỗ trợ mọi độ phân giải" if is_emu else "Bấm để chuyển sang Giả lập LDPlayer",
+            font=("Segoe UI", 8),
+            fg="#6e738d",
+            bg="#1e1e2e"
+        )
+        self.lbl_mode_note.pack(side="right")
 
         btn_frame = tk.Frame(self.container_fishing, bg="#181825")
         btn_frame.pack(fill="x", padx=10, pady=2)
@@ -1204,9 +1252,12 @@ class AutoFishingApp:
     def _apply_and_save_character(self):
         display_name = self.char_var.get()
         filename = self.char_display_to_file.get(display_name, "columbinaa.png")
-        tpl_path = f"assets/B2_DangCau/vat_neo_ten/archive/{filename}"
-        if not os.path.exists(tpl_path):
-            tpl_path = f"assets/B2_DangCau/vat_neo_ten/{filename}"
+        if filename == "__AUTO__":
+            tpl_path = "AUTO"
+        else:
+            tpl_path = f"assets/B2_DangCau/vat_neo_ten/archive/{filename}"
+            if not os.path.exists(tpl_path):
+                tpl_path = f"assets/B2_DangCau/vat_neo_ten/{filename}"
 
         if "fishing" not in self.config:
             self.config["fishing"] = {}
@@ -1222,10 +1273,94 @@ class AutoFishingApp:
         if hasattr(self, "engine") and self.engine is not None:
             name_thresh = self.config.get("thresholds", {}).get("b2_ten_nhan_vat", 0.65)
             from core.plate_locator import PlateLocator, PlateTracker
-            self.engine.plate_locator = PlateLocator(tpl_path, min_score=name_thresh)
-            self.engine.plate_tracker = PlateTracker(self.engine.plate_locator)
+            loc_thresh = min(name_thresh, 0.55) if tpl_path == "AUTO" else name_thresh
+            self.engine.plate_locator = PlateLocator(tpl_path, min_score=loc_thresh)
+            self.engine.plate_tracker = PlateTracker(
+                self.engine.plate_locator,
+                center_x=None,
+                center_corridor=150.0,
+                min_score=min(name_thresh, 0.58),
+            )
 
-        self.on_engine_log(f"🔒 [NHÂN VẬT] Đã chọn và khóa: '{display_name}' ({filename}). Bot chỉ quét duy nhất template này!")
+        if filename == "__AUTO__":
+            self.lbl_char_note.config(text="Tự nhận tên")
+            self.on_engine_log("✨ [NHÂN VẬT] Đã bật chế độ Tự động nhận diện mọi nhân vật!")
+        else:
+            self.lbl_char_note.config(text="Chỉ quét 1 tên")
+            self.on_engine_log(f"🔒 [NHÂN VẬT] Đã chọn và khóa: '{display_name}' ({filename}). Bot chỉ quét duy nhất template này!")
+
+    def _toggle_control_mode(self):
+        curr = self.control_mode_var.get()
+        new_mode = "emulator_click" if curr != "emulator_click" else "pc_keyboard"
+        self.control_mode_var.set(new_mode)
+        is_emu = (new_mode == "emulator_click")
+        self.btn_control_mode.config(
+            text="📱 Chế độ: Giả lập LDPlayer (Click an toàn)" if is_emu else "🖥️ Chế độ: PC (Phím F/Space)",
+            bg="#f5a97f" if is_emu else "#313244",
+            fg="#181825" if is_emu else "#8aadf4",
+        )
+        self.lbl_mode_note.config(
+            text="Click nút + hỗ trợ mọi độ phân giải" if is_emu else "Bấm để chuyển sang Giả lập LDPlayer"
+        )
+        if "fishing" not in self.config:
+            self.config["fishing"] = {}
+        self.config["fishing"]["control_mode"] = new_mode
+        save_config(self.config)
+        if hasattr(self, "engine") and self.engine is not None:
+            self.engine.set_control_mode(new_mode)
+        self.on_engine_log(
+            "📱 [CHẾ ĐỘ] Đã chuyển sang Giả lập LDPlayer (Click an toàn + đa độ phân giải)."
+            if is_emu else
+            "🖥️ [CHẾ ĐỘ] Đã chuyển về PC (100% phím F / Space DirectInput)."
+        )
+
+    def _capture_new_character(self):
+        """Captures the center player's green name plate from screen, normalizes it, and saves to archive/."""
+        try:
+            frame, _ = self.engine.capturer.capture(None)
+        except Exception as e:
+            messagebox.showerror("Lỗi Chụp Màn Hình", f"Không thể chụp màn hình: {e}")
+            return
+
+        from core.plate_locator import PlateLocator, capture_player_plate
+        cands = PlateLocator("AUTO", min_score=0.55).candidates(frame)
+        if not cands:
+            messagebox.showinfo(
+                "Chưa thấy tên nhân vật",
+                "Không tìm thấy bảng tên màu xanh lá trên màn hình.\n"
+                "Hãy mở game Play Together rõ ràng (đứng một mình ở giữa màn hình) rồi bấm '📷 Chụp tên' lại,\n"
+                "hoặc chọn '✨ Tự động (Mọi nhân vật)' trong danh sách."
+            )
+            return
+
+        raw_name = simpledialog.askstring(
+            "Lưu Tên Nhân Vật Mới",
+            "Đã phát hiện bảng tên xanh lá!\nNhập tên nhân vật (không dấu, viết liền, VD: huynguyen):",
+            parent=self.root
+        )
+        if not raw_name or not raw_name.strip():
+            return
+        slug = re.sub(r"[^a-zA-Z0-9_-]+", "", raw_name.strip().lower())
+        if not slug:
+            messagebox.showwarning("Tên không hợp lệ", "Vui lòng chỉ nhập chữ cái không dấu hoặc số (a-z, 0-9).")
+            return
+
+        filename = f"{slug}.png"
+        save_path = os.path.join("assets", "B2_DangCau", "vat_neo_ten", "archive", filename)
+        hit = capture_player_plate(frame, save_path)
+        if hit is None or not os.path.exists(save_path):
+            messagebox.showerror("Lỗi Lưu Ảnh", "Không thể cắt và lưu bảng tên từ màn hình hiện tại.")
+            return
+
+        self.char_list = [("✨ Tự động (Mọi nhân vật)", "__AUTO__")] + get_available_characters()
+        self.char_display_to_file = {d: f for d, f in self.char_list}
+        self.char_file_to_display = {f: d for d, f in self.char_list}
+        self.char_combo.config(values=[d for d, _ in self.char_list])
+
+        display_name = self.char_file_to_display.get(filename, slug.capitalize())
+        self.char_var.set(display_name)
+        self._lock_character()
+        self.on_engine_log(f"📷 [CHỤP TÊN MỚI] Đã lưu & chuẩn hóa '{save_path}' (scale gốc {hit.scale:.2f}x)!")
 
     def start_bot(self):
         if self.farm_engine.state != FarmState.STOPPED and self.farm_engine.state != FarmState.COMPLETED:

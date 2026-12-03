@@ -57,12 +57,12 @@ def _odd(n: float, lo: int = 3) -> int:
 
 class BiteDetector:
     _REF_W = 240.0                 # ROI width at zoom 1.0; only used when `scale` is not given (legacy)
-    _W_RANGE = (10.0, 34.0)        # capsule width limits at zoom 1.0 (px)
-    _H_RANGE = (28.0, 70.0)        # capsule height limits at zoom 1.0 (px)
-    _Y_RANGE = (0.25, 0.95)        # allowed vertical band inside the ROI (fractions of ROI height)
+    _W_RANGE = (9.0, 38.0)         # capsule width limits at zoom 1.0 (px)
+    _H_RANGE = (26.0, 92.0)        # capsule height limits at zoom 1.0 (px, supports stem+dot merged)
+    _Y_RANGE = (0.05, 1.0)         # allowed vertical band inside the ROI (supports clipped top & badge at bottom)
 
-    def __init__(self, history_sec: float = 1.6, min_age_sec: float = 0.35, diff_thresh: int = 24,
-                 persist_frames: int = 2, min_contrast: float = 20.0, center_tol: float = 0.12,
+    def __init__(self, history_sec: float = 1.6, min_age_sec: float = 0.35, diff_thresh: int = 20,
+                 persist_frames: int = 2, min_contrast: float = 18.0, center_tol: float = 0.18,
                  min_aspect: float = 1.6, min_fill: float = 0.45, link_ratio: float = 0.6,
                  max_changed_frac: float = 0.25):
         self._history = history_sec
@@ -90,7 +90,7 @@ class BiteDetector:
         k = float(scale) if scale else roi_w / self._REF_W
         k = min(3.0, max(0.3, k))
         cx = roi_w / 2.0
-        x0, x1 = int(cx - 0.22 * roi_w), int(cx + 0.22 * roi_w)
+        x0, x1 = max(0, int(cx - 0.26 * roi_w)), min(roi_w, int(cx + 0.26 * roi_w))
         strip = roi_bgr[:, x0:x1]
 
         refs = [f for t, f in self._frames if self._min_age <= now - t <= self._history and f.shape == strip.shape]

@@ -4,39 +4,45 @@
   "fruits": [
     {
       "name": "Hạt dẻ",
-      "max_kg": 3.0,
-      "enabled": false,
-      "template_path": "assets/farm/thu_hoach/B6.jpg"
+      "max_kg": 4.0,
+      "enabled": true,
+      "template_path": "assets/farm/thu_hoach/B6.jpg",
+      "exclude_mutation": true
     },
     {
       "name": "Sầu riêng",
-      "max_kg": 30.0,
-      "enabled": true,
-      "template_path": "assets/farm/thu_hoach/item_sau_rieng.png"
+      "max_kg": 20.0,
+      "enabled": false,
+      "template_path": "assets/farm/thu_hoach/item_sau_rieng.png",
+      "exclude_mutation": true
     },
     {
       "name": "Đu đủ",
       "max_kg": 3.0,
       "enabled": false,
-      "template_path": "assets/farm/thu_hoach/item_du_du.png"
+      "template_path": "assets/farm/thu_hoach/item_du_du.png",
+      "exclude_mutation": true
     },
     {
       "name": "Xoài",
       "max_kg": 3.0,
       "enabled": false,
-      "template_path": "assets/farm/thu_hoach/item_xoai.png"
+      "template_path": "assets/farm/thu_hoach/item_xoai.png",
+      "exclude_mutation": true
     },
     {
       "name": "Dừa",
       "max_kg": 20.0,
       "enabled": false,
-      "template_path": "assets/farm/thu_hoach/item_dua.png"
+      "template_path": "assets/farm/thu_hoach/item_dua.png",
+      "exclude_mutation": true
     },
     {
       "name": "Cây đậu",
       "max_kg": 2.0,
       "enabled": false,
-      "template_path": "assets/farm/thu_hoach/item_cay_dau.png"
+      "template_path": "assets/farm/thu_hoach/item_cay_dau.png",
+      "exclude_mutation": true
     }
   ]
 }

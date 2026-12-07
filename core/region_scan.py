@@ -102,10 +102,18 @@ class RegionScanner:
             self._scaled_cache[key] = cached
         return cached
 
+    _EMU_REGIONS: Dict[str, Tuple[float, float, float, float]] = {
+        "cast": (0.65, 0.45, 0.955, 0.88),
+        "reel": (0.70, 0.58, 0.955, 0.96),
+        "keep": (0.55, 0.68, 0.955, 0.96),
+    }
+
+    _EMU_HUD_NAMES = ("cast", "reel", "keep")
+
     def _scan_one(self, gray: np.ndarray, origin: Tuple[int, int], name: str) -> ScanHit:
         t = self._targets[name]
         fh, fw = gray.shape[:2]
-        reg = (0.65, 0.50, 1.00, 0.92) if (self._emulator_mode and name == "cast") else t.region
+        reg = self._EMU_REGIONS.get(name, t.region) if self._emulator_mode else t.region
         x0, y0, x1, y1 = int(fw * reg[0]), int(fh * reg[1]), int(fw * reg[2]), int(fh * reg[3])
         roi = gray[y0:y1, x0:x1]
         best = ScanHit(False, 0.0)
@@ -115,16 +123,51 @@ class RegionScanner:
         else:
             base_s = fh / 1080.0
             if self._emulator_mode:
-                scales = (base_s * 0.80, base_s * 0.90, base_s, base_s * 1.12)
+                if name in self._EMU_HUD_NAMES:
+                    scales = (base_s * 0.90, base_s * 1.05, base_s * 1.20, base_s * 1.33, base_s * 1.45)
+                else:
+                    scales = (base_s * 1.05,)
             else:
                 scales = (base_s * 0.92, base_s, base_s * 1.08)
+
+        use_pyramid = self._emulator_mode and roi.shape[0] >= 80 and roi.shape[1] >= 120
+        roi_half = (
+            cv2.resize(roi, (roi.shape[1] // 2, roi.shape[0] // 2), interpolation=cv2.INTER_AREA)
+            if use_pyramid else None
+        )
 
         for tname, tpl_orig in self._tpl[name]:
             for sc in scales:
                 tpl = self._scaled_tpl(name, tname, tpl_orig, sc)
                 if tpl is None or roi.shape[0] < tpl.shape[0] or roi.shape[1] < tpl.shape[1]:
                     continue
-                _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED))
+
+                if use_pyramid and roi_half is not None and min(tpl.shape[0], tpl.shape[1]) >= 24:
+                    tpl_half = self._scaled_tpl(name, tname + "#h", tpl_orig, sc * 0.5)
+                    if (
+                        tpl_half is not None
+                        and roi_half.shape[0] >= tpl_half.shape[0]
+                        and roi_half.shape[1] >= tpl_half.shape[1]
+                    ):
+                        _, c_score, _, c_loc = cv2.minMaxLoc(cv2.matchTemplate(roi_half, tpl_half, cv2.TM_CCOEFF_NORMED))
+                        if not np.isfinite(c_score) or c_score < max(best.score - 0.08, t.threshold - 0.12):
+                            continue
+                        pad = 12
+                        rx0 = max(0, c_loc[0] * 2 - pad)
+                        ry0 = max(0, c_loc[1] * 2 - pad)
+                        rx1 = min(roi.shape[1], c_loc[0] * 2 + tpl.shape[1] + pad)
+                        ry1 = min(roi.shape[0], c_loc[1] * 2 + tpl.shape[0] + pad)
+                        sub = roi[ry0:ry1, rx0:rx1]
+                        if sub.shape[0] >= tpl.shape[0] and sub.shape[1] >= tpl.shape[1]:
+                            _, score, _, sub_loc = cv2.minMaxLoc(cv2.matchTemplate(sub, tpl, cv2.TM_CCOEFF_NORMED))
+                            loc = (rx0 + sub_loc[0], ry0 + sub_loc[1])
+                        else:
+                            _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED))
+                    else:
+                        _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED))
+                else:
+                    _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED))
+
                 if np.isfinite(score) and score > best.score:
                     best = ScanHit(score >= t.threshold, float(score), origin[0] + x0 + loc[0], origin[1] + y0 + loc[1],
                                    tpl.shape[1], tpl.shape[0], tname)

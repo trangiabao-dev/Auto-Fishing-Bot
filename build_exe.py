@@ -19,6 +19,14 @@ def build():
         "--hidden-import", "pynput.mouse._win32",
         "--hidden-import", "mss",
         "--hidden-import", "cv2",
+        "--hidden-import", "clr",
+        "--hidden-import", "webview",
+        "--hidden-import", "webview.platforms.winforms",
+        "--hidden-import", "System.Windows.Forms",
+        "--hidden-import", "System.Drawing",
+        "--collect-all", "webview",
+        "--collect-all", "clr_loader",
+        "--collect-all", "pythonnet",
         "app_gui.py"
     ]
     
@@ -63,6 +71,16 @@ def build():
     shutil.copytree(os.path.join(base_dir, "assets"), dst_assets, ignore=ignore_junk)
     shutil.copy2(os.path.join(base_dir, "config.json"), dst_config)
 
+    # Copy Obsidian Glass HTML/Win32 UI bundle alongside AutoFishingBot.exe
+    dst_ui = os.path.join(dist_dir, "ui")
+    if os.path.exists(dst_ui):
+        shutil.rmtree(dst_ui)
+    shutil.copytree(
+        os.path.join(base_dir, "ui"),
+        dst_ui,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+
     # Đảm bảo thư mục config có sẵn cho farm_config.json
     dst_cfg_dir = os.path.join(dist_dir, "config")
     os.makedirs(dst_cfg_dir, exist_ok=True)
@@ -75,6 +93,9 @@ def build():
     os.makedirs(os.path.join(dist_dir, "debug_hut_ca", "debug"), exist_ok=True)
     os.makedirs(os.path.join(dist_dir, "telemetry"), exist_ok=True)
     with open(os.path.join(dist_dir, "telemetry", ".gitkeep"), "w") as f:
+        pass
+    os.makedirs(os.path.join(dist_dir, "logs", "snapshots"), exist_ok=True)
+    with open(os.path.join(dist_dir, "logs", ".gitkeep"), "w") as f:
         pass
 
     # Nén file zip phân phối

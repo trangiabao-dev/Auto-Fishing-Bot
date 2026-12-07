@@ -42,3 +42,8 @@ def get_farm_config_path() -> str:
 def get_digits_dir() -> str:
     """Returns the absolute path to digits templates."""
     return os.path.join(get_farm_assets_dir(), "digits")
+
+
+def get_logs_dir() -> str:
+    """Returns the absolute path to the logs directory."""
+    return os.path.join(get_base_dir(), "logs")

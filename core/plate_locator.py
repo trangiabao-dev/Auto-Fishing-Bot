@@ -45,6 +45,8 @@ HSV_CYAN_HI = (105, 255, 255)
 # Fractions of the frame: (x0, y0, x1, y1). The chat log prints the player's own nickname in the same
 # neon green as the plate; it must never be matched as a plate.
 CHAT_ZONE = (0.0, 0.50, 0.30, 1.0)
+# Android / LDPlayer places the active chat bar bottom-center where it can mimic a 1.5x green name plate.
+MOBILE_CHAT_ZONE = (0.18, 0.75, 0.76, 1.0)
 
 # Canonical green-text height (px) at 1.0x zoom (measured on columbinaa.png & sleepy.png)
 _CANONICAL_TEXT_H = 14.0
@@ -123,10 +125,12 @@ def _load_templates(path_or_dir: str) -> List[_Template]:
 
 class PlateLocator:
     def __init__(self, template_path_or_dir: Optional[str], min_score: float = 0.55,
-                 scale_probe: Sequence[float] = (0.92, 1.0, 1.08), max_blobs: int = 16):
+                 scale_probe: Sequence[float] = (0.92, 1.0, 1.08), max_blobs: int = 16,
+                 emulator_mode: bool = False):
         self._min_score = min_score
         self._probe = tuple(scale_probe)
         self._max_blobs = max_blobs
+        self._emulator_mode = bool(emulator_mode)
         if template_path_or_dir is None or str(template_path_or_dir).strip().upper() in (AUTO_PLAYER_TOKEN, "__AUTO__"):
             self._auto_mode = True
             self._templates = []
@@ -142,6 +146,9 @@ class PlateLocator:
                 self._frame_mask = couple_plate_mask
             else:
                 self._frame_mask = lambda bgr: hue_mask(bgr) | couple_plate_mask(bgr)
+
+    def set_emulator_mode(self, enabled: bool) -> None:
+        self._emulator_mode = bool(enabled)
 
     # ------------------------------------------------------------------ public
     def locate(self, frame_bgr: np.ndarray, origin: Tuple[int, int] = (0, 0),
@@ -168,6 +175,10 @@ class PlateLocator:
         cx0, cy0, cx1, cy1 = CHAT_ZONE
         mask[max(0, int(fh * cy0) - wy0):max(0, int(fh * cy1) - wy0),
              max(0, int(fw * cx0) - wx0):max(0, int(fw * cx1) - wx0)] = 0
+        if self._emulator_mode:
+            mx0, my0, mx1, my1 = MOBILE_CHAT_ZONE
+            mask[max(0, int(fh * my0) - wy0):max(0, int(fh * my1) - wy0),
+                 max(0, int(fw * mx0) - wx0):max(0, int(fw * mx1) - wx0)] = 0
         if int(np.count_nonzero(mask)) < 20:
             return []
 

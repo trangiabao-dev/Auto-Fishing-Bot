@@ -18,6 +18,7 @@ class FruitRule:
     max_kg: float
     enabled: bool = True
     template_path: str = ""
+    exclude_mutation: bool = True
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -28,7 +29,8 @@ class FruitRule:
             name=d.get("name", ""),
             max_kg=float(d.get("max_kg", 0.0)),
             enabled=bool(d.get("enabled", True)),
-            template_path=d.get("template_path", "")
+            template_path=d.get("template_path", ""),
+            exclude_mutation=bool(d.get("exclude_mutation", True)),
         )
 
 
@@ -90,8 +92,44 @@ class FarmConfigManager:
     def get_rule(self, name: str) -> Optional[FruitRule]:
         return self.rules.get(name)
 
-    def set_rule(self, name: str, max_kg: float, enabled: bool = True, template_path: str = "") -> None:
-        self.rules[name] = FruitRule(name=name, max_kg=float(max_kg), enabled=enabled, template_path=template_path)
+    def set_rule(
+        self,
+        name: str,
+        max_kg: float,
+        enabled: bool = True,
+        template_path: str = "",
+        exclude_mutation: Optional[bool] = None,
+    ) -> None:
+        existing = self.rules.get(name)
+        tpl = template_path or (existing.template_path if existing else "")
+        excl = (
+            bool(exclude_mutation)
+            if exclude_mutation is not None
+            else (existing.exclude_mutation if existing else True)
+        )
+        self.rules[name] = FruitRule(
+            name=name,
+            max_kg=float(max_kg),
+            enabled=enabled,
+            template_path=tpl,
+            exclude_mutation=excl,
+        )
+        self.save()
+
+    def set_exclude_mutation(self, name: str, exclude_mutation: bool) -> bool:
+        """Sets and persists per-fruit 'Ngoại trừ trái đột biến' preference."""
+        rule = self.rules.get(name)
+        if not rule:
+            return False
+        rule.exclude_mutation = bool(exclude_mutation)
+        self.save()
+        return True
+
+    def set_all_exclude_mutation(self, exclude_mutation: bool) -> None:
+        """Sets and persists 'Ngoại trừ trái đột biến' for all configured fruits."""
+        val = bool(exclude_mutation)
+        for rule in self.rules.values():
+            rule.exclude_mutation = val
         self.save()
 
     def remove_rule(self, name: str) -> bool:

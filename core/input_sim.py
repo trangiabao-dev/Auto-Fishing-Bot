@@ -1,7 +1,10 @@
+import os
+import sys
 import time
 import random
 import ctypes
-from typing import Tuple
+import subprocess
+from typing import Optional, Tuple
 
 # Windows SendInput structures for low-level hardware mouse and keyboard events
 PUL = ctypes.POINTER(ctypes.c_ulong)
@@ -87,16 +90,84 @@ VK_MAP = {
 }
 
 
+def is_process_elevated() -> bool:
+    """Returns True if the current process runs with Administrator privileges."""
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def is_window_elevated(hwnd: int) -> bool:
+    """Returns True if the process owning `hwnd` is running elevated (TokenElevation != 0)."""
+    if not hwnd:
+        return False
+    from ctypes import wintypes
+    kernel32 = ctypes.windll.kernel32
+    advapi32 = ctypes.windll.advapi32
+    user32 = ctypes.windll.user32
+
+    h_proc = None
+    h_tok = None
+    try:
+        pid = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+        if not pid.value:
+            return False
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        TOKEN_QUERY = 0x0008
+        TokenElevation = 20
+        h_proc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+        if not h_proc:
+            return False
+        h_tok = wintypes.HANDLE()
+        if not advapi32.OpenProcessToken(h_proc, TOKEN_QUERY, ctypes.byref(h_tok)):
+            return False
+        elev = wintypes.DWORD(0)
+        ret_len = wintypes.DWORD(0)
+        if not advapi32.GetTokenInformation(h_tok, TokenElevation, ctypes.byref(elev), ctypes.sizeof(elev), ctypes.byref(ret_len)):
+            return False
+        return bool(elev.value)
+    except Exception:
+        return False
+    finally:
+        if h_tok:
+            kernel32.CloseHandle(h_tok)
+        if h_proc:
+            kernel32.CloseHandle(h_proc)
+
+
+def request_uac_relaunch() -> bool:
+    """Relaunches the current app/script elevated via UAC 'runas'. Returns True if launch was accepted."""
+    try:
+        if getattr(sys, "frozen", False):
+            rc = ctypes.windll.shell32.ShellExecuteW(
+                None, "runas", sys.executable, None, os.path.dirname(sys.executable), 1
+            )
+        else:
+            params = subprocess.list2cmdline(sys.argv)
+            rc = ctypes.windll.shell32.ShellExecuteW(
+                None, "runas", sys.executable, params, os.getcwd(), 1
+            )
+        return int(rc) > 32
+    except Exception:
+        return False
+
+
 class InputSimulator:
     """
     Simulates mouse clicks and movements using DirectInput / Win32 SendInput
     to ensure full compatibility with 3D games and anti-macro checks.
     """
 
-    def __init__(self):
+    def __init__(self, emulator_mode: bool = False):
         # Cache screen metrics for absolute coordinate conversions
         self.screen_width = ctypes.windll.user32.GetSystemMetrics(0)
         self.screen_height = ctypes.windll.user32.GetSystemMetrics(1)
+        self.emulator_mode = bool(emulator_mode)
+
+    def set_emulator_mode(self, enabled: bool) -> None:
+        self.emulator_mode = bool(enabled)
 
     def move_to(self, x: int, y: int, human_curve: bool = True):
         """Moves cursor to screen coordinate (x, y) with human-like Bezier curve trajectory."""
@@ -257,21 +328,23 @@ class InputSimulator:
         if ret == 0:
             ctypes.windll.user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
 
+    _DEFAULT_GAME_TITLES: Tuple[str, ...] = (
+        "Play Together", "PlayTogether", "BlueStacks", "LDPlayer", "LdPlayer", "dnplayer"
+    )
+    _EMU_FIRST_TITLES: Tuple[str, ...] = (
+        "LDPlayer", "LdPlayer", "dnplayer", "BlueStacks", "Play Together", "PlayTogether"
+    )
+
     def focus_game_window(
         self,
-        titles: Tuple[str, ...] = (
-            "Play Together",
-            "PlayTogether",
-            "BlueStacks",
-            "LDPlayer",
-            "LdPlayer",
-            "dnplayer",
-        ),
+        titles: Optional[Tuple[str, ...]] = _DEFAULT_GAME_TITLES,
     ) -> bool:
         """
         Brings the game window to foreground to ensure SendInput keys are received.
         Excludes other apps (Antigravity, Chrome, IDE, Discord) that might have 'Play Together' in their title.
         """
+        if titles is None or (self.emulator_mode and titles == self._DEFAULT_GAME_TITLES):
+            titles = self._EMU_FIRST_TITLES if self.emulator_mode else self._DEFAULT_GAME_TITLES
         user32 = ctypes.windll.user32
         target_hwnd = None
 
@@ -315,7 +388,8 @@ class InputSimulator:
                 if fg_thread and fg_thread != cur_thread:
                     attached = bool(user32.AttachThreadInput(cur_thread, fg_thread, True))
                 try:
-                    user32.ShowWindow(target_hwnd, 9)  # SW_RESTORE
+                    if user32.IsIconic(target_hwnd):
+                        user32.ShowWindow(target_hwnd, 9)  # SW_RESTORE only when minimized
                     user32.BringWindowToTop(target_hwnd)
                     user32.SetForegroundWindow(target_hwnd)
                 finally:

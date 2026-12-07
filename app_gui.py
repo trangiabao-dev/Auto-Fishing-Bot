@@ -1,30 +1,47 @@
-import os
-import sys
+import ctypes
 import json
-import time
+import os
 import queue
 import re
+import sys
+import threading
 from datetime import datetime
-import tkinter as tk
-from tkinter import ttk, scrolledtext, messagebox, simpledialog
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from bot_engine import BotEngine, BotState
-from core.hotkey_manager import HotkeyManager
-from core.farm_config_manager import FarmConfigManager, FruitRule
+from core.audit_logger import AuditLogger
+from core.farm_config_manager import FarmConfigManager
 from core.farm_engine import FarmEngine, FarmState
+from core.hotkey_manager import HotkeyManager, is_game_or_emulator_foreground
+from core.path_utils import get_logs_dir
+from ui.window_win32 import (
+    apply_windows11_rounded_corners,
+    get_window_hwnd,
+    set_window_opacity,
+    set_window_topmost,
+)
 
-BASE_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = (
+    os.path.dirname(os.path.abspath(sys.executable))
+    if getattr(sys, "frozen", False)
+    else os.path.dirname(os.path.abspath(__file__))
+)
 os.chdir(BASE_DIR)
 
+EXPANDED_SIZE: Tuple[int, int] = (430, 525)
+MINI_SIZE: Tuple[int, int] = (430, 228)
 
-def load_config(config_path: str = "config.json"):
+
+def load_config(config_path: str = "config.json") -> dict:
+    """Loads JSON config from disk, returning empty dict if missing."""
     if not os.path.exists(config_path):
         return {}
     with open(config_path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
-def save_config(config_data: dict, config_path: str = "config.json"):
+def save_config(config_data: dict, config_path: str = "config.json") -> None:
+    """Persists JSON config to disk."""
     try:
         with open(config_path, "w", encoding="utf-8") as f:
             json.dump(config_data, f, indent=2, ensure_ascii=False)
@@ -32,11 +49,13 @@ def save_config(config_data: dict, config_path: str = "config.json"):
         print(f"Error saving config: {e}")
 
 
-def get_available_characters(archive_dir: str = "assets/B2_DangCau/vat_neo_ten/archive") -> list:
+def get_available_characters(
+    archive_dir: str = "assets/B2_DangCau/vat_neo_ten/archive",
+) -> List[Tuple[str, str]]:
     """Returns list of (display_name, filename) for all valid character templates in archive/."""
     if not os.path.isdir(archive_dir):
         return [("Columbinaa", "columbinaa.png")]
-    items = []
+    items: List[Tuple[str, str]] = []
     for f in sorted(os.listdir(archive_dir)):
         fp = os.path.join(archive_dir, f)
         if os.path.isfile(fp) and f.lower().endswith((".png", ".jpg", ".jpeg")):
@@ -45,44 +64,74 @@ def get_available_characters(archive_dir: str = "assets/B2_DangCau/vat_neo_ten/a
     return items or [("Columbinaa", "columbinaa.png")]
 
 
-class AutoFishingApp:
-    def __init__(self, root: tk.Tk):
-        self.root = root
-        self.root.title("Auto Fishing Bot - Play Together [Pro Edition]")
-        
-        # Dimensions: compact by default, fits comfortably on 1080p without blocking game action
-        self.expanded_w = 520
-        self.expanded_h = 580
-        self.mini_w = 500
-        self.mini_h = 180
-        self.is_mini = False
-        
-        self.root.geometry(f"{self.expanded_w}x{self.expanded_h}")
-        self.root.minsize(400, self.mini_h)
-        self.root.configure(bg="#181825")
+def _copy_text_to_clipboard_win32(text: str) -> bool:
+    """Copies UTF-16 text to Windows clipboard without requiring Tkinter."""
+    try:
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        cf_unicodetext = 13
+        gmem_moveable = 0x0002
 
-        # Window options
-        self.is_topmost = tk.BooleanVar(value=True)
-        self.is_transparent = tk.BooleanVar(value=False)
-        self.auto_clear_simple = tk.BooleanVar(value=False)
-        self.auto_clear_debug = tk.BooleanVar(value=True)
-        self.auto_clear_farm = tk.BooleanVar(value=False)
-        self.root.attributes("-topmost", True)
+        data = (text + "\0").encode("utf-16-le")
+        h_mem = kernel32.GlobalAlloc(gmem_moveable, len(data))
+        if not h_mem:
+            return False
+        ptr = kernel32.GlobalLock(h_mem)
+        if not ptr:
+            kernel32.GlobalFree(h_mem)
+            return False
+        ctypes.memmove(ptr, data, len(data))
+        kernel32.GlobalUnlock(h_mem)
 
-        # Thread-safe log queues
-        self.log_queue = queue.Queue()
-        self.farm_log_queue = queue.Queue()
-        self.fish_count = 0
-        self.farm_harvest_count = 0
-        self.farm_sell_count = 0
+        if not user32.OpenClipboard(0):
+            kernel32.GlobalFree(h_mem)
+            return False
+        try:
+            user32.EmptyClipboard()
+            user32.SetClipboardData(cf_unicodetext, h_mem)
+            return True
+        finally:
+            user32.CloseClipboard()
+    except Exception:
+        return False
 
-        # Active Mode: "FISHING" or "FARM"
-        self.active_mode = "FISHING"
 
-        # Load fishing engine configuration
-        self.config = load_config()
+class BotAppController:
+    """Headless-testable JS API bridge between Obsidian Glass UI and BotEngine / FarmEngine."""
 
-        # Resolve active character template from config
+    def __init__(
+        self,
+        config_path: str = "config.json",
+        farm_config_path: Optional[str] = None,
+        logs_dir: Optional[str] = None,
+        start_timers: bool = True,
+    ):
+        self.config_path = config_path
+        self.config = load_config(config_path)
+        self.audit_logger = AuditLogger(logs_dir=logs_dir or get_logs_dir())
+
+        self.active_mode: str = "FISHING"
+        self.is_mini: bool = False
+        self.is_topmost: bool = True
+        self.is_transparent: bool = False
+        self.auto_clear_simple: bool = False
+        self.auto_clear_debug: bool = True
+        self.auto_clear_farm: bool = False
+
+        self.fish_count: int = 0
+        self.farm_harvest_count: int = 0
+        self.farm_sell_count: int = 0
+
+        self.event_queue: "queue.Queue[Dict[str, Any]]" = queue.Queue()
+        self._pending_capture_frame = None
+        self._stop_event = threading.Event()
+
+        self._on_resize: Optional[Callable[[int, int], None]] = None
+        self._on_topmost: Optional[Callable[[bool], None]] = None
+        self._on_opacity: Optional[Callable[[float], None]] = None
+        self._on_minimize: Optional[Callable[[], None]] = None
+        self._on_close: Optional[Callable[[], None]] = None
+
         saved_char = self.config.get("fishing", {}).get("selected_character", "columbinaa.png")
         if saved_char == "__AUTO__":
             active_char_path = "AUTO"
@@ -90,1168 +139,274 @@ class AutoFishingApp:
             archive_char_path = f"assets/B2_DangCau/vat_neo_ten/archive/{saved_char}"
             fallback_char_path = f"assets/B2_DangCau/vat_neo_ten/{saved_char}"
             active_char_path = archive_char_path if os.path.exists(archive_char_path) else fallback_char_path
+
         if "templates" not in self.config:
             self.config["templates"] = {}
         self.config["templates"]["b2_ten_nhan_vat"] = active_char_path
         self.config["templates"]["b2_vat_neo"] = active_char_path
 
-        # Initialize Fishing Bot Engine
+        self.selected_character: str = saved_char
+        self.character_locked: bool = bool(self.config.get("fishing", {}).get("character_locked", True))
+        self.control_mode: str = self.config.get("fishing", {}).get("control_mode", "pc_keyboard")
+
         self.engine = BotEngine(
             self.config,
             on_log=self.on_engine_log,
             on_state_change=self.on_engine_state_change,
-            on_fish_caught=self.on_fish_caught
+            on_fish_caught=self.on_fish_caught,
+            on_mode_change=self.on_engine_mode_changed,
+            on_elevation_needed=self.on_engine_elevation_needed,
         )
 
-        # Initialize Farm Configuration & Engine
-        self.farm_cfg_mgr = FarmConfigManager()
+        self.farm_cfg_mgr = FarmConfigManager(config_path=farm_config_path) if farm_config_path else FarmConfigManager()
         self.farm_engine = FarmEngine(
             config_manager=self.farm_cfg_mgr,
             log_callback=self.on_farm_log,
-            state_callback=self.on_farm_state_change
+            state_callback=self.on_farm_state_change,
         )
+        self.engine.audit_logger = self.audit_logger
+        self.farm_engine.audit_logger = self.audit_logger
 
-        # Fruit Table UI mapping
-        self.fruit_vars = {}
-        self.fruit_entries = {}
-
-        # Initialize Hotkey Manager
         self.hotkey_mgr = HotkeyManager()
         self._setup_hotkeys()
 
-        # Build Dual-Mode Modern UI
-        self._build_ui()
+        self.on_engine_log("✨ Ứng dụng đã sẵn sàng! Bấm [F1] để bắt đầu câu cá, [F2] để dừng.")
+        self.on_farm_log("🌾 Hệ thống Nông trại đã sẵn sàng! Tích chọn quả và bấm [F5] để chạy.")
 
-        # Schedule auto-clear log timer (every 60s)
-        self.root.after(60000, self._schedule_auto_clear)
+        if start_timers:
+            t = threading.Thread(target=self._auto_clear_loop, daemon=True)
+            t.start()
 
-        # Start periodic queue polling
-        self.root.after(80, self._process_log_queue)
-        self.root.after(80, self._process_farm_log_queue)
+    def bind_window_callbacks(
+        self,
+        on_resize: Optional[Callable[[int, int], None]] = None,
+        on_topmost: Optional[Callable[[bool], None]] = None,
+        on_opacity: Optional[Callable[[float], None]] = None,
+        on_minimize: Optional[Callable[[], None]] = None,
+        on_close: Optional[Callable[[], None]] = None,
+    ) -> None:
+        """Binds native window manipulation callbacks (used by PyWebView or unit tests)."""
+        self._on_resize = on_resize
+        self._on_topmost = on_topmost
+        self._on_opacity = on_opacity
+        self._on_minimize = on_minimize
+        self._on_close = on_close
 
-        # Cleanup on close
-        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+    def _should_suppress_hotkey(self) -> bool:
+        """Blocks F1/F2/F3/F5/F6 from leaking into LDPlayer 9 (where F2 opens Recent Apps)."""
+        try:
+            if self.engine.state not in (BotState.IDLE, BotState.STOPPED):
+                return True
+            if self.farm_engine.state not in (FarmState.STOPPED, FarmState.COMPLETED):
+                return True
+        except Exception:
+            pass
+        return is_game_or_emulator_foreground()
 
-    def _setup_hotkeys(self):
+    def _setup_hotkeys(self) -> None:
         start_key = self.config.get("hotkeys", {}).get("start", "f1").lower()
         stop_key = self.config.get("hotkeys", {}).get("stop", "f2").lower()
 
-        # Fishing hotkeys
-        self.hotkey_mgr.register(start_key, self.start_bot)
-        self.hotkey_mgr.register(stop_key, self.stop_bot)
-        self.hotkey_mgr.register("f3", self.engine.recorder.request_dump)
-
-        # Farm hotkeys
-        self.hotkey_mgr.register("f5", self.start_farm_bot)
-        self.hotkey_mgr.register("f6", self.stop_farm_bot)
-
-    def _build_ui(self):
-        # 1. Top Mode Selector Bar: [ 🎣 CÂU CÁ ] [ 🌾 NÔNG TRẠI ]
-        mode_bar = tk.Frame(self.root, bg="#11111b", pady=3)
-        mode_bar.pack(fill="x", padx=10, pady=(6, 2))
-
-        self.btn_tab_fishing = tk.Button(
-            mode_bar,
-            text="🎣 CÂU CÁ (F1/F2)",
-            font=("Segoe UI", 9, "bold"),
-            bg="#313244",
-            fg="#8aadf4",
-            activebackground="#45475a",
-            relief="flat",
-            cursor="hand2",
-            padx=12,
-            pady=3,
-            command=lambda: self.switch_mode("FISHING")
-        )
-        self.btn_tab_fishing.pack(side="left", padx=(0, 6))
-
-        self.btn_tab_farm = tk.Button(
-            mode_bar,
-            text="🌾 NÔNG TRẠI (F5/F6)",
-            font=("Segoe UI", 9, "bold"),
-            bg="#1e1e2e",
-            fg="#a6adc8",
-            activebackground="#313244",
-            relief="flat",
-            cursor="hand2",
-            padx=12,
-            pady=3,
-            command=lambda: self.switch_mode("FARM")
-        )
-        self.btn_tab_farm.pack(side="left")
-
-        # Mini Mode & Window Quick Controls on the right of mode bar
-        self.toggle_mini_btn = tk.Button(
-            mode_bar,
-            text="🗕 Thu Gọn",
-            font=("Segoe UI", 8, "bold"),
-            bg="#8aadf4",
-            fg="#181825",
-            activebackground="#7dc4e4",
-            relief="flat",
-            cursor="hand2",
-            padx=8,
-            pady=1,
-            command=self._toggle_mini_mode
-        )
-        self.toggle_mini_btn.pack(side="right", padx=(4, 6))
-
-        trans_check = tk.Checkbutton(
-            mode_bar,
-            text="🌓 Mờ",
-            variable=self.is_transparent,
-            font=("Segoe UI", 8),
-            fg="#cad3f5",
-            bg="#11111b",
-            activebackground="#11111b",
-            activeforeground="#cad3f5",
-            selectcolor="#1e1e2e",
-            command=self._toggle_transparency
-        )
-        trans_check.pack(side="right", padx=2)
-
-        top_check = tk.Checkbutton(
-            mode_bar,
-            text="📌 Top",
-            variable=self.is_topmost,
-            font=("Segoe UI", 8),
-            fg="#cad3f5",
-            bg="#11111b",
-            activebackground="#11111b",
-            activeforeground="#cad3f5",
-            selectcolor="#1e1e2e",
-            command=self._toggle_topmost
-        )
-        top_check.pack(side="right", padx=2)
-
-        # Containers for both modes
-        self.container_fishing = tk.Frame(self.root, bg="#181825")
-        self.container_farm = tk.Frame(self.root, bg="#181825")
-
-        self.container_fishing.pack(fill="both", expand=True)
-
-        self._build_fishing_ui()
-        self._build_farm_ui()
-
-    def switch_mode(self, mode: str):
-        if mode == "FISHING":
-            self.container_farm.pack_forget()
-            self.container_fishing.pack(fill="both", expand=True)
-            self.btn_tab_fishing.config(bg="#313244", fg="#8aadf4")
-            self.btn_tab_farm.config(bg="#1e1e2e", fg="#a6adc8")
-            self.active_mode = "FISHING"
-            if self.is_mini:
-                self.notebook_frame.pack_forget()
-            else:
-                self.notebook_frame.pack(fill="both", expand=True, padx=10, pady=(0, 6))
-        else:
-            self.container_fishing.pack_forget()
-            self.container_farm.pack(fill="both", expand=True)
-            self.btn_tab_farm.config(bg="#313244", fg="#a6da95")
-            self.btn_tab_fishing.config(bg="#1e1e2e", fg="#a6adc8")
-            self.active_mode = "FARM"
-            if self.is_mini:
-                if hasattr(self, "farm_table_card"):
-                    self.farm_table_card.pack_forget()
-                if hasattr(self, "farm_log_frame"):
-                    self.farm_log_frame.pack_forget()
-            else:
-                if hasattr(self, "farm_table_card"):
-                    self.farm_table_card.pack(fill="x", padx=10, pady=(2, 4))
-                if hasattr(self, "farm_log_frame"):
-                    self.farm_log_frame.pack(fill="both", expand=True, padx=10, pady=(2, 6))
-
-    def _build_fishing_ui(self):
-        header = tk.Frame(self.container_fishing, bg="#181825")
-        header.pack(fill="x", padx=10, pady=(4, 2))
-
-        title_lbl = tk.Label(
-            header,
-            text="🎣 AUTO FISHING BOT",
-            font=("Segoe UI", 12, "bold"),
-            fg="#8aadf4",
-            bg="#181825"
-        )
-        title_lbl.pack(side="left")
-
-        ver_pill = tk.Label(
-            header,
-            text="PRO v2.5",
-            font=("Segoe UI", 8, "bold"),
-            bg="#313244",
-            fg="#a6da95",
-            padx=5,
-            pady=1
-        )
-        ver_pill.pack(side="left", padx=6)
-
-        self.counter_lbl = tk.Label(
-            header,
-            text="🐟 0 con",
-            font=("Segoe UI", 9, "bold"),
-            fg="#a6da95",
-            bg="#1e1e2e",
-            padx=8,
-            pady=1,
-            highlightbackground="#313244",
-            highlightthickness=1
-        )
-        self.counter_lbl.pack(side="right")
-
-        card = tk.Frame(self.container_fishing, bg="#1e1e2e", padx=10, pady=4, highlightbackground="#313244", highlightthickness=1)
-        card.pack(fill="x", padx=10, pady=(2, 4))
-
-        self.status_lbl = tk.Label(
-            card,
-            text="🔴 ĐÃ DỪNG (Nhấn F1)",
-            font=("Segoe UI", 9, "bold"),
-            fg="#ed8796",
-            bg="#1e1e2e"
-        )
-        self.status_lbl.pack(side="left")
-
-        self.ticker_lbl = tk.Label(
-            card,
-            text="Sẵn sàng bắt đầu",
-            font=("Segoe UI", 8),
-            fg="#a5adcb",
-            bg="#1e1e2e",
-            anchor="e"
-        )
-        self.ticker_lbl.pack(side="right", fill="x", expand=True)
-
-        # Character Profile Selector Bar (Tab Câu Cá)
-        char_bar = tk.Frame(self.container_fishing, bg="#1e1e2e", padx=8, pady=3, highlightbackground="#313244", highlightthickness=1)
-        char_bar.pack(fill="x", padx=10, pady=(1, 3))
-
-        tk.Label(
-            char_bar,
-            text="👤 Nhân vật:",
-            font=("Segoe UI", 9, "bold"),
-            fg="#8aadf4",
-            bg="#1e1e2e"
-        ).pack(side="left", padx=(0, 4))
-
-        self.char_list = [("✨ Tự động (Mọi nhân vật)", "__AUTO__")] + get_available_characters()
-        self.char_display_to_file = {d: f for d, f in self.char_list}
-        self.char_file_to_display = {f: d for d, f in self.char_list}
-
-        self.char_var = tk.StringVar()
-        curr_file = self.config.get("fishing", {}).get("selected_character", "columbinaa.png")
-        self.char_var.set(self.char_file_to_display.get(curr_file, self.char_list[0][0]))
-
-        self.char_combo = ttk.Combobox(
-            char_bar,
-            textvariable=self.char_var,
-            values=[d for d, f in self.char_list],
-            state="disabled",
-            width=22,
-            font=("Segoe UI", 8)
-        )
-        self.char_combo.pack(side="left", padx=4)
-        self.char_combo.bind("<<ComboboxSelected>>", self._on_character_combobox_selected)
-
-        self.is_char_locked = tk.BooleanVar(value=self.config.get("fishing", {}).get("character_locked", True))
-        self.btn_char_lock = tk.Button(
-            char_bar,
-            text="🔒 Đã khóa" if self.is_char_locked.get() else "🔓 Khóa lại",
-            font=("Segoe UI", 8, "bold"),
-            bg="#313244" if self.is_char_locked.get() else "#f5a97f",
-            fg="#a6da95" if self.is_char_locked.get() else "#181825",
-            activebackground="#45475a",
-            relief="flat",
-            cursor="hand2",
-            padx=6,
-            pady=1,
-            command=self._toggle_character_lock
-        )
-        self.btn_char_lock.pack(side="left", padx=2)
-
-        self.btn_capture_char = tk.Button(
-            char_bar,
-            text="📷 Chụp tên",
-            font=("Segoe UI", 8, "bold"),
-            bg="#494d64",
-            fg="#cad3f5",
-            activebackground="#5b6078",
-            relief="flat",
-            cursor="hand2",
-            padx=6,
-            pady=1,
-            command=self._capture_new_character
-        )
-        self.btn_capture_char.pack(side="left", padx=2)
-
-        self.lbl_char_note = tk.Label(
-            char_bar,
-            text="Tự nhận tên" if curr_file == "__AUTO__" else ("Chỉ quét 1 tên" if self.is_char_locked.get() else "Chọn tên rồi khóa"),
-            font=("Segoe UI", 8),
-            fg="#6e738d" if self.is_char_locked.get() else "#f5a97f",
-            bg="#1e1e2e"
-        )
-        self.lbl_char_note.pack(side="right")
-
-        # Control Mode Bar (PC DirectInput vs LDPlayer Safe Click)
-        mode_bar = tk.Frame(self.container_fishing, bg="#1e1e2e", padx=8, pady=2, highlightbackground="#313244", highlightthickness=1)
-        mode_bar.pack(fill="x", padx=10, pady=(0, 3))
-
-        self.control_mode_var = tk.StringVar(value=self.config.get("fishing", {}).get("control_mode", "pc_keyboard"))
-        is_emu = (self.control_mode_var.get() == "emulator_click")
-        self.btn_control_mode = tk.Button(
-            mode_bar,
-            text="📱 Chế độ: Giả lập LDPlayer (Click an toàn)" if is_emu else "🖥️ Chế độ: PC (Phím F/Space)",
-            font=("Segoe UI", 8, "bold"),
-            bg="#f5a97f" if is_emu else "#313244",
-            fg="#181825" if is_emu else "#8aadf4",
-            activebackground="#45475a",
-            relief="flat",
-            cursor="hand2",
-            padx=8,
-            pady=1,
-            command=self._toggle_control_mode
-        )
-        self.btn_control_mode.pack(side="left")
-
-        self.lbl_mode_note = tk.Label(
-            mode_bar,
-            text="Click nút + hỗ trợ mọi độ phân giải" if is_emu else "Bấm để chuyển sang Giả lập LDPlayer",
-            font=("Segoe UI", 8),
-            fg="#6e738d",
-            bg="#1e1e2e"
-        )
-        self.lbl_mode_note.pack(side="right")
-
-        btn_frame = tk.Frame(self.container_fishing, bg="#181825")
-        btn_frame.pack(fill="x", padx=10, pady=2)
-
-        self.btn_start = tk.Button(
-            btn_frame,
-            text="▶ BẮT ĐẦU CÂU (F1)",
-            font=("Segoe UI", 10, "bold"),
-            bg="#a6da95",
-            fg="#181825",
-            activebackground="#8bd57e",
-            activeforeground="#181825",
-            relief="flat",
-            cursor="hand2",
-            padx=8,
-            pady=4,
-            command=self.start_bot
-        )
-        self.btn_start.pack(side="left", expand=True, fill="x", padx=(0, 4))
-
-        self.btn_stop = tk.Button(
-            btn_frame,
-            text="⏹ DỪNG LẠI (F2)",
-            font=("Segoe UI", 10, "bold"),
-            bg="#ed8796",
-            fg="#181825",
-            activebackground="#e0697a",
-            activeforeground="#181825",
-            relief="flat",
-            cursor="hand2",
-            padx=8,
-            pady=4,
-            command=self.stop_bot
-        )
-        self.btn_stop.pack(side="left", expand=True, fill="x", padx=(4, 0))
-
-        opts_bar = tk.Frame(self.container_fishing, bg="#181825")
-        opts_bar.pack(fill="x", padx=10, pady=(2, 4))
-
-        self.btn_mini_opts = tk.Button(
-            opts_bar,
-            text="🗕 Thu Gọn",
-            font=("Segoe UI", 8, "bold"),
-            bg="#8aadf4",
-            fg="#181825",
-            activebackground="#7dc4e4",
-            relief="flat",
-            cursor="hand2",
-            padx=8,
-            pady=1,
-            command=self._toggle_mini_mode
-        )
-        self.btn_mini_opts.pack(side="right")
-
-        test_btn = tk.Button(
-            opts_bar,
-            text="📸 Soi Mắt Bot",
-            font=("Segoe UI", 8),
-            bg="#313244",
-            fg="#cad3f5",
-            activebackground="#45475a",
-            relief="flat",
-            cursor="hand2",
-            padx=6,
-            pady=1,
-            command=self._test_bot_vision
-        )
-        test_btn.pack(side="right", padx=4)
-
-        self.notebook_frame = tk.Frame(self.container_fishing, bg="#181825")
-        self.notebook_frame.pack(fill="both", expand=True, padx=10, pady=(0, 6))
-
-        style = ttk.Style()
-        style.theme_use('clam')
-        style.configure('Custom.TNotebook', background='#181825', borderwidth=0)
-        style.configure('Custom.TNotebook.Tab', background='#1e1e2e', foreground='#cad3f5', padding=[10, 4], font=('Segoe UI', 8, 'bold'), borderwidth=0)
-        style.map('Custom.TNotebook.Tab',
-                  background=[('selected', '#313244'), ('active', '#24273a')],
-                  foreground=[('selected', '#8aadf4'), ('active', '#b4befe')])
-
-        self.notebook = ttk.Notebook(self.notebook_frame, style='Custom.TNotebook')
-        self.notebook.pack(fill='both', expand=True)
-
-        self.tab_simple = tk.Frame(self.notebook, bg="#181825")
-        self.notebook.add(self.tab_simple, text="📋 Rút Gọn")
-
-        t1_toolbar = tk.Frame(self.tab_simple, bg="#181825", pady=2)
-        t1_toolbar.pack(fill="x")
-
-        tk.Checkbutton(
-            t1_toolbar,
-            text="🧹 Tự xóa log (60s)",
-            variable=self.auto_clear_simple,
-            font=("Segoe UI", 8),
-            fg="#a6adc8",
-            bg="#181825",
-            activebackground="#181825",
-            selectcolor="#1e1e2e"
-        ).pack(side="left")
-
-        tk.Button(
-            t1_toolbar,
-            text="🧹 Xóa Màn Hình",
-            font=("Segoe UI", 8),
-            bg="#313244",
-            fg="#cad3f5",
-            activebackground="#45475a",
-            relief="flat",
-            cursor="hand2",
-            padx=6,
-            pady=1,
-            command=self._clear_simple_log
-        ).pack(side="right")
-
-        self.simple_text = scrolledtext.ScrolledText(
-            self.tab_simple,
-            bg="#1e1e2e",
-            fg="#cdd6f4",
-            insertbackground="#cdd6f4",
-            font=("Segoe UI", 8),
-            wrap="word",
-            relief="flat",
-            bd=0,
-            padx=6,
-            pady=4
-        )
-        self.simple_text.pack(fill="both", expand=True)
-
-        self.simple_text.tag_config("ROUND_COMPLETE", foreground="#a6da95", font=("Segoe UI", 8, "bold"))
-        self.simple_text.tag_config("STEP_CAST", foreground="#89b4fa", font=("Segoe UI", 8, "bold"))
-        self.simple_text.tag_config("STEP_WAIT", foreground="#f9e2af", font=("Segoe UI", 8))
-        self.simple_text.tag_config("STEP_BITE", foreground="#f38ba8", font=("Segoe UI", 9, "bold"))
-        self.simple_text.tag_config("STEP_KEEP", foreground="#a6e3a1", font=("Segoe UI", 8, "bold"))
-        self.simple_text.tag_config("STEP_REPAIR", foreground="#cba6f7", font=("Segoe UI", 8, "bold"))
-        self.simple_text.tag_config("STEP_ADJUST", foreground="#89dceb", font=("Segoe UI", 8, "italic"))
-        self.simple_text.tag_config("STEP_WARN", foreground="#fab387", font=("Segoe UI", 8))
-        self.simple_text.tag_config("STEP_INFO", foreground="#cad3f5", font=("Segoe UI", 8))
-        self.simple_text.tag_config("SEPARATOR", foreground="#fab387", font=("Segoe UI", 8, "bold"))
-
-        self.tab_debug = tk.Frame(self.notebook, bg="#181825")
-        self.notebook.add(self.tab_debug, text="🛠 Chi Tiết (Debug)")
-
-        t2_toolbar = tk.Frame(self.tab_debug, bg="#181825", pady=2)
-        t2_toolbar.pack(fill="x")
-
-        tk.Checkbutton(
-            t2_toolbar,
-            text="🧹 Tự xóa log (60s)",
-            variable=self.auto_clear_debug,
-            font=("Segoe UI", 8),
-            fg="#a6adc8",
-            bg="#181825",
-            activebackground="#181825",
-            selectcolor="#1e1e2e"
-        ).pack(side="left")
-
-        self.copy_status_lbl = tk.Label(t2_toolbar, text="", font=("Segoe UI", 8, "bold"), fg="#a6da95", bg="#181825")
-        self.copy_status_lbl.pack(side="left", padx=6)
-
-        tk.Button(
-            t2_toolbar,
-            text="📋 Copy Toàn Bộ Log",
-            font=("Segoe UI", 8, "bold"),
-            bg="#8aadf4",
-            fg="#181825",
-            activebackground="#7dc4e4",
-            relief="flat",
-            cursor="hand2",
-            padx=8,
-            pady=1,
-            command=self._copy_debug_log
-        ).pack(side="right", padx=(4, 0))
-
-        tk.Button(
-            t2_toolbar,
-            text="🧹 Xóa Log",
-            font=("Segoe UI", 8),
-            bg="#313244",
-            fg="#cad3f5",
-            activebackground="#45475a",
-            relief="flat",
-            cursor="hand2",
-            padx=6,
-            pady=1,
-            command=self._clear_debug_log
-        ).pack(side="right")
-
-        self.debug_text = scrolledtext.ScrolledText(
-            self.tab_debug,
-            bg="#1e1e2e",
-            fg="#cdd6f4",
-            insertbackground="#cdd6f4",
-            font=("Consolas", 8),
-            wrap="word",
-            relief="flat",
-            bd=0,
-            padx=6,
-            pady=4
-        )
-        self.debug_text.pack(fill="both", expand=True)
-
-        self.debug_text.tag_config("SUCCESS", foreground="#a6da95")
-        self.debug_text.tag_config("WARN", foreground="#f9e2af")
-        self.debug_text.tag_config("ALERT", foreground="#ed8796")
-        self.debug_text.tag_config("INFO", foreground="#89b4fa")
-        self.debug_text.tag_config("STATS", foreground="#cba6f7")
-
-        self.on_engine_log("✨ Ứng dụng đã sẵn sàng! Bấm [F1] để bắt đầu câu cá, [F2] để dừng.")
-
-    def _build_farm_ui(self):
-        # 1. Header Frame: Title + Badge + Farm Counter
-        header = tk.Frame(self.container_farm, bg="#181825")
-        header.pack(fill="x", padx=10, pady=(4, 2))
-
-        title_lbl = tk.Label(
-            header,
-            text="🌾 AUTO FARM",
-            font=("Segoe UI", 12, "bold"),
-            fg="#a6da95",
-            bg="#181825"
-        )
-        title_lbl.pack(side="left")
-
-        ver_pill = tk.Label(
-            header,
-            text="PRO v2.5",
-            font=("Segoe UI", 8, "bold"),
-            bg="#313244",
-            fg="#8aadf4",
-            padx=5,
-            pady=1
-        )
-        ver_pill.pack(side="left", padx=6)
-
-        self.farm_counter_lbl = tk.Label(
-            header,
-            text="🧺 0 quả  |  💰 0 đợt",
-            font=("Segoe UI", 9, "bold"),
-            fg="#a6da95",
-            bg="#1e1e2e",
-            padx=8,
-            pady=2,
-            highlightbackground="#313244",
-            highlightthickness=1
-        )
-        self.farm_counter_lbl.pack(side="right")
-
-        # 2. Status & Live Ticker Card
-        card = tk.Frame(self.container_farm, bg="#1e1e2e", padx=10, pady=4, highlightbackground="#313244", highlightthickness=1)
-        card.pack(fill="x", padx=10, pady=(2, 4))
-
-        self.farm_status_lbl = tk.Label(
-            card,
-            text="🔴 ĐÃ DỪNG (Nhấn F5)",
-            font=("Segoe UI", 9, "bold"),
-            fg="#ed8796",
-            bg="#1e1e2e"
-        )
-        self.farm_status_lbl.pack(side="left")
-
-        self.farm_ticker_lbl = tk.Label(
-            card,
-            text="Sẵn sàng thu hoạch",
-            font=("Segoe UI", 8),
-            fg="#a5adcb",
-            bg="#1e1e2e",
-            anchor="e"
-        )
-        self.farm_ticker_lbl.pack(side="right", fill="x", expand=True)
-
-        # 3. Compact Control Buttons (F5 / F6)
-        btn_frame = tk.Frame(self.container_farm, bg="#181825")
-        btn_frame.pack(fill="x", padx=10, pady=2)
-
-        self.btn_farm_start = tk.Button(
-            btn_frame,
-            text="▶ BẮT ĐẦU THU HOẠCH (F5)",
-            font=("Segoe UI", 10, "bold"),
-            bg="#a6da95",
-            fg="#181825",
-            activebackground="#8bd57e",
-            activeforeground="#181825",
-            relief="flat",
-            cursor="hand2",
-            padx=8,
-            pady=4,
-            command=self.start_farm_bot
-        )
-        self.btn_farm_start.pack(side="left", expand=True, fill="x", padx=(0, 4))
-
-        self.btn_farm_stop = tk.Button(
-            btn_frame,
-            text="⏹ DỪNG LẠI (F6)",
-            font=("Segoe UI", 10, "bold"),
-            bg="#ed8796",
-            fg="#181825",
-            activebackground="#e0697a",
-            activeforeground="#181825",
-            relief="flat",
-            cursor="hand2",
-            padx=8,
-            pady=4,
-            command=self.stop_farm_bot
-        )
-        self.btn_farm_stop.pack(side="left", expand=True, fill="x", padx=(4, 0))
-
-        # 4. Multi-Fruit Checklist Table Card
-        self.farm_table_card = tk.Frame(self.container_farm, bg="#1e1e2e", padx=6, pady=4, highlightbackground="#313244", highlightthickness=1)
-        self.farm_table_card.pack(fill="x", padx=10, pady=(2, 4))
-
-        # Header Row (5-Column Grid with exact alignment + scrollbar spacer)
-        hdr_bg = "#24273a"
-        hdr = tk.Frame(self.farm_table_card, bg=hdr_bg, pady=3)
-        hdr.pack(fill="x", pady=(0, 2))
-        hdr.columnconfigure(0, weight=0, minsize=42)
-        hdr.columnconfigure(1, weight=1, minsize=100)
-        hdr.columnconfigure(2, weight=0, minsize=80)
-        hdr.columnconfigure(3, weight=0, minsize=130)
-        hdr.columnconfigure(4, weight=0, minsize=40)
-        hdr.columnconfigure(5, weight=0, minsize=14)
-
-        tk.Label(hdr, text="BẬT", font=("Segoe UI", 8, "bold"), fg="#8aadf4", bg=hdr_bg).grid(row=0, column=0, padx=(6, 0))
-        tk.Label(hdr, text="TÊN QUẢ/HẠT", font=("Segoe UI", 8, "bold"), fg="#8aadf4", bg=hdr_bg).grid(row=0, column=1, sticky="w", padx=6)
-        tk.Label(hdr, text="NHẬP KG", font=("Segoe UI", 8, "bold"), fg="#89b4fa", bg=hdr_bg).grid(row=0, column=2, padx=4)
-        tk.Label(hdr, text="BỎ QUA NẾU ≥", font=("Segoe UI", 8, "bold"), fg="#fab387", bg=hdr_bg).grid(row=0, column=3, padx=4)
-        tk.Label(hdr, text="XÓA", font=("Segoe UI", 8, "bold"), fg="#ed8796", bg=hdr_bg).grid(row=0, column=4, sticky="e", padx=(0, 4))
-
-        # Dynamic scrollable rows container (Canvas + Scrollbar)
-        scroll_container = tk.Frame(self.farm_table_card, bg="#1e1e2e")
-        scroll_container.pack(fill="x")
-
-        self.farm_rows_canvas = tk.Canvas(scroll_container, bg="#1e1e2e", height=160, highlightthickness=0, bd=0)
-        self.farm_rows_sb = tk.Scrollbar(scroll_container, orient="vertical", command=self.farm_rows_canvas.yview, bg="#1e1e2e", troughcolor="#181825", width=12)
-
-        self.farm_rows_frame = tk.Frame(self.farm_rows_canvas, bg="#1e1e2e")
-        self.farm_rows_win = self.farm_rows_canvas.create_window((0, 0), window=self.farm_rows_frame, anchor="nw")
-
-        self.farm_rows_frame.bind("<Configure>", lambda e: self.farm_rows_canvas.configure(scrollregion=self.farm_rows_canvas.bbox("all")))
-        self.farm_rows_canvas.bind("<Configure>", lambda e: self.farm_rows_canvas.itemconfig(self.farm_rows_win, width=e.width))
-        self.farm_rows_canvas.configure(yscrollcommand=self.farm_rows_sb.set)
-
-        self.farm_rows_canvas.pack(side="left", fill="both", expand=True)
-        self.farm_rows_sb.pack(side="right", fill="y")
-
-        self.farm_rows_canvas.bind("<MouseWheel>", self._on_fruit_table_scroll)
-        self.farm_rows_frame.bind("<MouseWheel>", self._on_fruit_table_scroll)
-        self._render_fruit_rows()
-
-        # Table footer: Add Fruit button + Help text + Auto sell checkbox
-        ftr = tk.Frame(self.farm_table_card, bg="#1e1e2e", pady=3)
-        ftr.pack(fill="x")
-
-        tk.Button(
-            ftr,
-            text="➕ Thêm Quả Mới",
-            font=("Segoe UI", 8, "bold"),
-            bg="#313244",
-            fg="#a6da95",
-            activebackground="#45475a",
-            relief="flat",
-            cursor="hand2",
-            padx=6,
-            pady=1,
-            command=self._add_new_fruit_dialog
-        ).pack(side="left")
-
-        self.var_auto_sell = tk.BooleanVar(value=self.farm_cfg_mgr.auto_sell)
-        sell_frame = tk.Frame(ftr, bg="#1e1e2e", cursor="hand2")
-        sell_frame.pack(side="right")
-
-        sell_sym = "☑" if self.farm_cfg_mgr.auto_sell else "☐"
-        sell_fg = "#a6da95" if self.farm_cfg_mgr.auto_sell else "#6c7086"
-        self.lbl_sell_chk = tk.Label(
-            sell_frame,
-            text=sell_sym,
-            font=("Segoe UI", 11, "bold"),
-            fg=sell_fg,
-            bg="#1e1e2e"
-        )
-        self.lbl_sell_chk.pack(side="left", padx=(0, 4))
-
-        lbl_sell_text = tk.Label(
-            sell_frame,
-            text="💰 Tự bán khi đầy túi",
-            font=("Segoe UI", 8),
-            fg="#cad3f5",
-            bg="#1e1e2e"
-        )
-        lbl_sell_text.pack(side="left")
-
-        def _on_sell_click(event=None):
-            new_val = not self.farm_cfg_mgr.auto_sell
-            self.farm_cfg_mgr.auto_sell = new_val
-            self.farm_cfg_mgr.save()
-            self.var_auto_sell.set(new_val)
-            s_sym = "☑" if new_val else "☐"
-            s_fg = "#a6da95" if new_val else "#6c7086"
-            self.lbl_sell_chk.config(text=s_sym, fg=s_fg)
-            st = "BẬT" if new_val else "TẮT"
-            self.on_farm_log(f"💾 Đã {st} tính năng tự động bán khi đầy túi.")
-
-        sell_frame.bind("<Button-1>", _on_sell_click)
-        self.lbl_sell_chk.bind("<Button-1>", _on_sell_click)
-        lbl_sell_text.bind("<Button-1>", _on_sell_click)
-
-        # 5. Farm Log Box
-        self.farm_log_frame = tk.Frame(self.container_farm, bg="#181825")
-        self.farm_log_frame.pack(fill="both", expand=True, padx=10, pady=(2, 6))
-
-        t_bar = tk.Frame(self.farm_log_frame, bg="#181825", pady=2)
-        t_bar.pack(fill="x")
-
-        tk.Label(t_bar, text="📋 NHẬT KÝ NÔNG TRẠI", font=("Segoe UI", 8, "bold"), fg="#8aadf4", bg="#181825").pack(side="left")
-
-        tk.Checkbutton(
-            t_bar,
-            text="🧹 Tự xóa log (60s)",
-            variable=self.auto_clear_farm,
-            font=("Segoe UI", 8),
-            fg="#a6adc8",
-            bg="#181825",
-            activebackground="#181825",
-            selectcolor="#1e1e2e"
-        ).pack(side="left", padx=(10, 0))
-
-        tk.Button(
-            t_bar,
-            text="🧹 Xóa Log",
-            font=("Segoe UI", 8),
-            bg="#313244",
-            fg="#cad3f5",
-            relief="flat",
-            cursor="hand2",
-            padx=6,
-            pady=1,
-            command=self._clear_farm_log
-        ).pack(side="right")
-
-        self.farm_text = scrolledtext.ScrolledText(
-            self.farm_log_frame,
-            bg="#1e1e2e",
-            fg="#cdd6f4",
-            insertbackground="#cdd6f4",
-            font=("Segoe UI", 8),
-            wrap="word",
-            relief="flat",
-            bd=0,
-            padx=6,
-            pady=4
-        )
-        self.farm_text.pack(fill="both", expand=True)
-
-        self.farm_text.tag_config("HARVEST", foreground="#a6da95", font=("Segoe UI", 8, "bold"))
-        self.farm_text.tag_config("SKIP_HEAVY", foreground="#fab387", font=("Segoe UI", 8))
-        self.farm_text.tag_config("BAG_FULL", foreground="#f38ba8", font=("Segoe UI", 8, "bold"))
-        self.farm_text.tag_config("SELL", foreground="#89dceb", font=("Segoe UI", 8, "bold"))
-        self.farm_text.tag_config("INFO", foreground="#89b4fa", font=("Segoe UI", 8))
-        self.farm_text.tag_config("WARN", foreground="#f9e2af", font=("Segoe UI", 8))
-
-        self.on_farm_log("🌾 Hệ thống Nông trại đã sẵn sàng! Tích chọn quả và bấm [F5] để chạy.")
-
-    def _render_fruit_rows(self):
-        for widget in self.farm_rows_frame.winfo_children():
-            widget.destroy()
-
-        self.fruit_vars.clear()
-        self.fruit_entries.clear()
-
-        rules = self.farm_cfg_mgr.list_rules()
-        for idx, rule in enumerate(rules):
-            row_bg = "#1e1e2e" if idx % 2 == 0 else "#25273a"
-            row = tk.Frame(self.farm_rows_frame, bg=row_bg, pady=2)
-            row.pack(fill="x", pady=1)
-            row.columnconfigure(0, weight=0, minsize=42)
-            row.columnconfigure(1, weight=1, minsize=100)
-            row.columnconfigure(2, weight=0, minsize=80)
-            row.columnconfigure(3, weight=0, minsize=130)
-            row.columnconfigure(4, weight=0, minsize=40)
-
-            # Modern High-Contrast Checkbox (☑ vs ☐) - 100% visible on dark theme
-            var = tk.BooleanVar(value=rule.enabled)
-            self.fruit_vars[rule.name] = var
-            sym = "☑" if rule.enabled else "☐"
-            fg_col = "#a6da95" if rule.enabled else "#6c7086"
-            chk = tk.Label(
-                row,
-                text=sym,
-                font=("Segoe UI", 12, "bold"),
-                fg=fg_col,
-                bg=row_bg,
-                cursor="hand2"
-            )
-            chk.grid(row=0, column=0, padx=(6, 0))
-            chk.bind("<Button-1>", lambda e, name=rule.name, label=chk: self._toggle_fruit_custom(name, label))
-
-            # Fruit Name
-            lbl_name = tk.Label(row, text=rule.name, font=("Segoe UI", 8, "bold"), fg="#cad3f5", bg=row_bg)
-            lbl_name.grid(row=0, column=1, sticky="w", padx=6)
-
-            # Entry for Max kg (Centered over 'NHẬP KG')
-            ent = tk.Entry(row, width=6, font=("Segoe UI", 8, "bold"), bg="#313244", fg="#a6da95", insertbackground="#cad3f5", relief="flat", justify="center")
-            val_str = f"{rule.max_kg:.2f}" if rule.max_kg > 0.0 else ""
-            ent.insert(0, val_str)
-            ent.grid(row=0, column=2, padx=4)
-            ent.bind("<FocusOut>", lambda e, name=rule.name: self._on_fruit_kg_change(name))
-            ent.bind("<Return>", lambda e, name=rule.name: self._on_fruit_kg_change(name))
-            self.fruit_entries[rule.name] = ent
-
-            # Badge indicator (Centered directly under 'BỎ QUA NẾU ≥' with matching orange color)
-            badge_text = f"< {rule.max_kg:.2f} kg" if rule.max_kg > 0.0 else "⚡ Thu hết"
-            badge_fg = "#fab387" if rule.max_kg > 0.0 else "#a6da95"
-            badge = tk.Label(row, text=badge_text, font=("Segoe UI", 8, "bold"), fg=badge_fg, bg="#313244", width=12, pady=1)
-            badge.grid(row=0, column=3, padx=4)
-
-            # Delete button
-            btn_del = tk.Button(
-                row,
-                text="✕",
-                font=("Segoe UI", 8, "bold"),
-                bg="#313244",
-                fg="#ed8796",
-                activebackground="#45475a",
-                relief="flat",
-                cursor="hand2",
-                padx=5,
-                pady=0,
-                command=lambda name=rule.name: self._delete_fruit(name)
-            )
-            btn_del.grid(row=0, column=4, sticky="e", padx=(0, 4))
-
-            # Bind mousewheel to row and all its components
-            for w in (row, chk, lbl_name, ent, badge, btn_del):
-                w.bind("<MouseWheel>", self._on_fruit_table_scroll)
-
-    def _on_fruit_table_scroll(self, event):
-        if hasattr(self, 'farm_rows_canvas'):
-            self.farm_rows_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-
-    def _toggle_fruit_custom(self, name: str, label: tk.Label):
-        rule = self.farm_cfg_mgr.get_rule(name)
-        if not rule:
-            return
-        rule.enabled = not rule.enabled
-        self.farm_cfg_mgr.save()
-        if name in self.fruit_vars:
-            self.fruit_vars[name].set(rule.enabled)
-
-        sym = "☑" if rule.enabled else "☐"
-        fg_col = "#a6da95" if rule.enabled else "#6c7086"
-        label.config(text=sym, fg=fg_col)
-
-        status = "ĐÃ CHỌN" if rule.enabled else "ĐÃ BỎ"
-        self.on_farm_log(f"💾 {status} quả '{name}' vào danh sách thu hoạch.")
-
-    def _on_fruit_toggle(self, name: str):
-        rule = self.farm_cfg_mgr.get_rule(name)
-        if rule:
-            rule.enabled = self.fruit_vars[name].get()
-            self.farm_cfg_mgr.save()
-            status = "ĐÃ CHỌN" if rule.enabled else "ĐÃ BỎ"
-            self.on_farm_log(f"💾 {status} quả '{name}' vào danh sách thu hoạch.")
-
-    def _on_fruit_kg_change(self, name: str):
-        ent = self.fruit_entries.get(name)
-        if not ent:
-            return
-        val_str = ent.get().strip()
-        try:
-            val = float(val_str) if val_str else 0.0
-        except ValueError:
-            val = 0.0
-        rule = self.farm_cfg_mgr.get_rule(name)
-        if rule:
-            rule.max_kg = val
-            self.farm_cfg_mgr.save()
-            if val > 0:
-                self.on_farm_log(f"💾 Đã lưu: '{name}' -> Chỉ thu quả < {val:.2f} kg (Bỏ qua quả khổng lồ).")
-            else:
-                self.on_farm_log(f"💾 Đã lưu: '{name}' -> Thu hoạch tất cả không giới hạn số kg.")
-        self._render_fruit_rows()
-
-    def _delete_fruit(self, name: str):
-        if messagebox.askyesno("Xác Nhận Xóa", f"Bạn có chắc muốn xóa loại quả '{name}' khỏi danh sách?"):
-            self.farm_cfg_mgr.remove_rule(name)
-            self._render_fruit_rows()
-            self.on_farm_log(f"🗑️ Đã xóa loại quả '{name}'.")
-
-    def _on_auto_sell_toggle(self):
-        self.farm_cfg_mgr.auto_sell = self.var_auto_sell.get()
-        self.farm_cfg_mgr.save()
-        status = "BẬT" if self.farm_cfg_mgr.auto_sell else "TẮT"
-        self.on_farm_log(f"💾 Đã {status} chế độ tự động bán tại Oliver khi đầy túi.")
-
-    def _add_new_fruit_dialog(self):
-        name = simpledialog.askstring("Thêm Quả Mới", "Nhập tên loại quả/hạt trong game:")
-        if not name or not name.strip():
-            return
-        name = name.strip()
-        kg_str = simpledialog.askstring("Ngưỡng Khổng Lồ", f"Nhập ngưỡng kg khổng lồ cho '{name}' (bỏ trống để thu tất cả):", initialvalue="3.0")
-        try:
-            val = float(kg_str) if kg_str and kg_str.strip() else 0.0
-        except ValueError:
-            val = 0.0
-        self.farm_cfg_mgr.set_rule(name, max_kg=val, enabled=True)
-        self._render_fruit_rows()
-        if val > 0:
-            self.on_farm_log(f"➕ Đã thêm quả '{name}' (Chỉ thu < {val:.2f} kg)!")
-        else:
-            self.on_farm_log(f"➕ Đã thêm quả '{name}' (Thu hoạch tất cả)!")
-
-    def _clear_farm_log(self):
-        self.farm_text.delete("1.0", tk.END)
-
-    def _collapse_farm_ui(self):
-        """Auto-collapses Farm UI to mini bar (Header + Buttons only) when harvesting starts."""
-        if hasattr(self, "farm_table_card") and self.farm_table_card.winfo_ismapped():
-            self.farm_table_card.pack_forget()
-        if hasattr(self, "farm_log_frame") and self.farm_log_frame.winfo_ismapped():
-            self.farm_log_frame.pack_forget()
-        self.root.geometry(f"{self.mini_w}x{self.mini_h}")
-        self._update_mini_btn_state(True)
-        self.is_mini = True
-
-    def _expand_farm_ui(self):
-        """Auto-expands Farm UI back to full table & log view when harvesting stops."""
-        if hasattr(self, "farm_table_card") and not self.farm_table_card.winfo_ismapped():
-            self.farm_table_card.pack(fill="x", padx=10, pady=(2, 4))
-        if hasattr(self, "farm_log_frame") and not self.farm_log_frame.winfo_ismapped():
-            self.farm_log_frame.pack(fill="both", expand=True, padx=10, pady=(2, 6))
-        self.root.geometry(f"{self.expanded_w}x{self.expanded_h}")
-        self._update_mini_btn_state(False)
-        self.is_mini = False
-
-    def start_farm_bot(self):
-        if self.engine.state != BotState.STOPPED and self.engine.state != BotState.IDLE:
-            messagebox.showwarning("Cảnh Báo", "Bot Câu Cá đang chạy! Vui lòng bấm [F2] để dừng câu cá trước khi bật Nông Trại.")
-            return
-
-        enabled_rules = self.farm_cfg_mgr.get_enabled_rules()
-        if not enabled_rules:
-            messagebox.showwarning("Chưa Chọn Quả", "Vui lòng tích chọn ít nhất 1 loại quả trong bảng nông sản trước khi bắt đầu!")
-            return
-
-        # Auto collapse Farm tab to mini mode upon starting
-        self._collapse_farm_ui()
-        self.farm_engine.start()
-
-    def stop_farm_bot(self):
-        self.farm_engine.stop()
-        # Auto expand Farm tab back to normal upon stopping
-        self._expand_farm_ui()
-
-    def on_farm_log(self, msg: str):
-        self.farm_log_queue.put(msg)
-
-    def on_farm_state_change(self, new_state: FarmState):
-        self.root.after(0, self._update_farm_state_ui, new_state)
-
-    def _update_farm_state_ui(self, state: FarmState):
-        if state == FarmState.STOPPED:
-            self.farm_status_lbl.config(text="🔴 ĐÃ DỪNG (F5)", fg="#ed8796")
-            self.farm_ticker_lbl.config(text="Sẵn sàng")
-            if self.is_mini:
-                self._expand_farm_ui()
-        elif state == FarmState.TELEPORTING:
-            self.farm_status_lbl.config(text="🚀 Đến Oliver (B1)", fg="#89b4fa")
-            self.farm_ticker_lbl.config(text="Bấm 'Bán' để dịch chuyển tới ông bán quả...")
-        elif state == FarmState.OPENING_HARVEST:
-            self.farm_status_lbl.config(text="🌱 Mở Vườn (B2)", fg="#89b4fa")
-            self.farm_ticker_lbl.config(text="Bấm 'Thu hoạch' mở bảng nông sản...")
-        elif state == FarmState.APPLYING_FILTER:
-            self.farm_status_lbl.config(text="🔍 Cài Đặt Lọc", fg="#cba6f7")
-            self.farm_ticker_lbl.config(text="Đang chọn loại quả & loại trừ đột biến...")
-        elif state == FarmState.HARVESTING:
-            self.farm_status_lbl.config(text="🧺 Đang Thu Hoạch", fg="#a6da95")
-            self.farm_ticker_lbl.config(text="Đang quét thẻ quả & thu hoạch...")
-        elif state == FarmState.BAG_FULL_DETECTED or "SELLING" in state.value:
-            self.farm_status_lbl.config(text="💰 Đang Đi Bán", fg="#f9e2af")
-            self.farm_ticker_lbl.config(text="Đang bán nông sản tại Oliver...")
-        elif state == FarmState.COMPLETED:
-            self.farm_status_lbl.config(text="🎉 Hoàn Thành", fg="#a6da95")
-            self.farm_ticker_lbl.config(text="Đã quét sạch toàn bộ quả đã chọn!")
-            if self.is_mini:
-                self._expand_farm_ui()
-
-    def _process_farm_log_queue(self):
-        while not self.farm_log_queue.empty():
-            msg = self.farm_log_queue.get_nowait()
-            tag = "INFO"
-            if "ĐÃ THU HOẠCH" in msg or "THU HOẠCH THÀNH CÔNG" in msg or "🎉" in msg or "✨" in msg:
-                tag = "HARVEST"
-                if "Đang thu" in msg or "Đã bấm" in msg:
-                    self.farm_harvest_count += 1
-            elif "BỎ QUA" in msg or "khổng lồ" in msg.lower() or "vượt ngưỡng" in msg.lower() or ">= " in msg:
-                tag = "SKIP_HEAVY"
-            elif "ĐẦY TÚI" in msg or "Túi đã đầy" in msg:
-                tag = "BAG_FULL"
-            elif "BÁN" in msg or "Oliver" in msg:
-                tag = "SELL"
-                if "BÁN THÀNH CÔNG" in msg:
-                    self.farm_sell_count += 1
-            elif "⚠️" in msg or "LỖI" in msg:
-                tag = "WARN"
-
-            self.farm_text.insert(tk.END, msg + "\n", tag)
-            self.farm_text.see(tk.END)
-
-            self.farm_counter_lbl.config(text=f"🧺 {self.farm_harvest_count} quả | 💰 {self.farm_sell_count} đợt")
-
-        self.root.after(80, self._process_farm_log_queue)
-
-    def _toggle_topmost(self):
-        self.root.attributes("-topmost", self.is_topmost.get())
-
-    def _toggle_transparency(self):
-        alpha = 0.88 if self.is_transparent.get() else 1.0
-        self.root.attributes("-alpha", alpha)
-
-    def _update_mini_btn_state(self, is_mini: bool):
-        text = "🗖 Mở Rộng" if is_mini else "🗕 Thu Gọn"
-        bg = "#a6da95" if is_mini else "#8aadf4"
-        if hasattr(self, "toggle_mini_btn"):
-            self.toggle_mini_btn.config(text=text, bg=bg)
-        if hasattr(self, "btn_mini_opts"):
-            self.btn_mini_opts.config(text=text, bg=bg)
-
-    def _toggle_mini_mode(self):
-        if not self.is_mini:
-            if self.active_mode == "FARM":
-                self._collapse_farm_ui()
-            else:
-                self.notebook_frame.pack_forget()
-                self.root.geometry(f"{self.mini_w}x{self.mini_h}")
-                self._update_mini_btn_state(True)
-                self.is_mini = True
-        else:
-            if self.active_mode == "FARM":
-                self._expand_farm_ui()
-            else:
-                self.notebook_frame.pack(fill="both", expand=True, padx=10, pady=(0, 6))
-                self.root.geometry(f"{self.expanded_w}x{self.expanded_h}")
-                self._update_mini_btn_state(False)
-                self.is_mini = False
-
-    def _copy_debug_log(self):
-        content = self.debug_text.get("1.0", tk.END).strip()
-        if content:
-            self.root.clipboard_clear()
-            self.root.clipboard_append(content)
-            self.root.update()
-            self.copy_status_lbl.config(text="✅ Đã copy!")
-            self.root.after(2500, lambda: self.copy_status_lbl.config(text=""))
-        else:
-            self.copy_status_lbl.config(text="⚠️ Trống!")
-            self.root.after(2000, lambda: self.copy_status_lbl.config(text=""))
-
-    def _clear_simple_log(self):
-        self.simple_text.delete("1.0", tk.END)
-
-    def _clear_debug_log(self):
-        self.debug_text.delete("1.0", tk.END)
-
-    def _schedule_auto_clear(self):
-        if self.engine.state != BotState.STAGE_2:
-            if self.auto_clear_simple.get():
-                self.simple_text.delete("1.0", tk.END)
-            if self.auto_clear_debug.get():
-                self.debug_text.delete("1.0", tk.END)
+        self.hotkey_mgr.register(start_key, self.start_bot, suppress_when=self._should_suppress_hotkey)
+        self.hotkey_mgr.register(stop_key, self.stop_bot, suppress_when=self._should_suppress_hotkey)
+        self.hotkey_mgr.register("f3", self.engine.recorder.request_dump, suppress_when=self._should_suppress_hotkey)
+        self.hotkey_mgr.register("f5", self.start_farm_bot, suppress_when=self._should_suppress_hotkey)
+        self.hotkey_mgr.register("f6", self.stop_farm_bot, suppress_when=self._should_suppress_hotkey)
+
+    def _auto_clear_loop(self) -> None:
+        while not self._stop_event.wait(60.0):
+            if self.engine.state != BotState.STAGE_2:
+                if self.auto_clear_simple:
+                    self.event_queue.put({"type": "auto_clear", "target": "simple"})
+                if self.auto_clear_debug:
+                    self.event_queue.put({"type": "auto_clear", "target": "debug"})
+                    now = datetime.now().strftime("%H:%M:%S")
+                    self.event_queue.put(
+                        {
+                            "type": "fishing_log",
+                            "raw": f"[{now}] 🧹 [TỰ ĐỘNG DỌN DẸP] Đã xóa log định kỳ 60s.",
+                            "debug_tag": "INFO",
+                            "simple_text": None,
+                            "simple_tag": None,
+                            "ticker": None,
+                        }
+                    )
+            if self.auto_clear_farm:
+                self.event_queue.put({"type": "auto_clear", "target": "farm"})
                 now = datetime.now().strftime("%H:%M:%S")
-                self.debug_text.insert(tk.END, f"[{now}] 🧹 [TỰ ĐỘNG DỌN DẸP] Đã xóa log định kỳ 60s.\n", "INFO")
-        if hasattr(self, "auto_clear_farm") and self.auto_clear_farm.get():
-            self.farm_text.delete("1.0", tk.END)
-            now = datetime.now().strftime("%H:%M:%S")
-            self.farm_text.insert(tk.END, f"[{now}] 🧹 [TỰ ĐỘNG DỌN DẸP] Đã xóa nhật ký nông trại định kỳ 60s.\n", "INFO")
-        self.root.after(60000, self._schedule_auto_clear)
+                self.event_queue.put(
+                    {
+                        "type": "farm_log",
+                        "raw": f"[{now}] 🧹 [TỰ ĐỘNG DỌN DẸP] Đã xóa nhật ký nông trại định kỳ 60s.",
+                        "tag": "INFO",
+                    }
+                )
 
-    def _test_bot_vision(self):
+    def _character_options(self) -> List[List[str]]:
+        chars = [("✨ Tự động (Mọi nhân vật)", "__AUTO__")] + get_available_characters()
+        return [[d, f] for d, f in chars]
+
+    def _farm_rules_payload(self) -> List[Dict[str, Any]]:
+        return [
+            {
+                "name": r.name,
+                "enabled": bool(r.enabled),
+                "max_kg": float(r.max_kg),
+                "exclude_mutation": bool(r.exclude_mutation),
+            }
+            for r in self.farm_cfg_mgr.list_rules()
+        ]
+
+    def get_initial_state(self) -> Dict[str, Any]:
+        """Returns complete initial snapshot to hydrate the Obsidian Glass UI."""
+        return {
+            "active_mode": self.active_mode,
+            "is_mini": self.is_mini,
+            "is_topmost": self.is_topmost,
+            "is_transparent": self.is_transparent,
+            "auto_clear_simple": self.auto_clear_simple,
+            "auto_clear_debug": self.auto_clear_debug,
+            "auto_clear_farm": self.auto_clear_farm,
+            "fish_count": self.fish_count,
+            "farm_harvest_count": self.farm_harvest_count,
+            "farm_sell_count": self.farm_sell_count,
+            "control_mode": self.control_mode,
+            "characters": self._character_options(),
+            "selected_character": self.selected_character,
+            "character_locked": self.character_locked,
+            "farm_rules": self._farm_rules_payload(),
+            "farm_auto_sell": bool(self.farm_cfg_mgr.auto_sell),
+            "fishing_state": self.engine.state.name,
+            "farm_state": self.farm_engine.state.name,
+        }
+
+    def poll_events(self) -> List[Dict[str, Any]]:
+        """Drains pending UI events for the 80ms frontend poll loop."""
+        items: List[Dict[str, Any]] = []
+        while not self.event_queue.empty():
+            try:
+                items.append(self.event_queue.get_nowait())
+            except queue.Empty:
+                break
+        return items
+
+    def switch_mode(self, mode: str) -> Dict[str, Any]:
+        self.active_mode = "FARM" if mode == "FARM" else "FISHING"
+        return {"active_mode": self.active_mode}
+
+    def toggle_topmost(self) -> Dict[str, Any]:
+        self.is_topmost = not self.is_topmost
+        if self._on_topmost is not None:
+            self._on_topmost(self.is_topmost)
+        return {"is_topmost": self.is_topmost}
+
+    def toggle_transparent(self) -> Dict[str, Any]:
+        self.is_transparent = not self.is_transparent
+        if self._on_opacity is not None:
+            self._on_opacity(0.85 if self.is_transparent else 1.0)
+        return {"is_transparent": self.is_transparent}
+
+    def _set_mini_mode(self, mini: bool) -> None:
+        self.is_mini = bool(mini)
+        if self._on_resize is not None:
+            w, h = MINI_SIZE if self.is_mini else EXPANDED_SIZE
+            self._on_resize(w, h)
+        self.event_queue.put({"type": "mini_changed", "is_mini": self.is_mini})
+
+    def toggle_mini_mode(self) -> Dict[str, Any]:
+        self._set_mini_mode(not self.is_mini)
+        return {"is_mini": self.is_mini}
+
+    def minimize_window(self) -> None:
+        if self._on_minimize is not None:
+            self._on_minimize()
+
+    def close_window(self) -> None:
+        self.shutdown()
+        if self._on_close is not None:
+            self._on_close()
+
+    def shutdown(self) -> None:
+        """Stops background engines, timers, and global hotkeys cleanly."""
+        self._stop_event.set()
         try:
-            import cv2
-            full_frame, offset = self.engine.capturer.capture(None)
-            h, w = full_frame.shape[:2]
-            save_path = r"assets\anh_man_hinh_bot_thay.png"
-            cv2.imwrite(save_path, full_frame)
+            self.engine.stop()
+        except Exception:
+            pass
+        try:
+            self.farm_engine.stop()
+        except Exception:
+            pass
+        try:
+            self.hotkey_mgr.unregister_all()
+        except Exception:
+            pass
+        try:
+            self.audit_logger.shutdown()
+        except Exception:
+            pass
 
-            templates = self.config.get("templates", {})
-            thresholds = self.config.get("thresholds", {})
-            m1 = self.engine.matcher.match_any(full_frame, templates.get("b1_quang_can"), threshold=thresholds.get("b1_quang_can", 0.70))
-            m2 = self.engine.matcher.match_any(full_frame, templates.get("b2_giat_can"), threshold=thresholds.get("b2_giat_can", 0.70))
-            m3 = self.engine.matcher.match_any(full_frame, templates.get("b3_bao_quan"), threshold=thresholds.get("b3_bao_quan", 0.70))
-            m4 = self.engine.matcher.match_any(full_frame, templates.get("b4_sua_can_title", "assets/B4_SuaCan/title"), threshold=thresholds.get("b4_sua_can", 0.70))
-            loc = self.engine.name_locator.locate(full_frame, offset)
+    def start_bot(self) -> Dict[str, Any]:
+        if self.farm_engine.state not in (FarmState.STOPPED, FarmState.COMPLETED):
+            msg = "Bot Nông Trại đang chạy! Vui lòng bấm [F6] để dừng Nông Trại trước khi bật Câu Cá."
+            self.event_queue.put({"type": "toast", "message": msg})
+            return {"ok": False, "message": msg}
+        self.engine.start()
+        return {"ok": True}
 
-            self.on_engine_log("=" * 45)
-            self.on_engine_log(f"📸 [SOI MẮT BOT] Đã chụp màn hình ({w}x{h})!")
-            self.on_engine_log(f"   - Nút Quăng Cần: {'✅ KHỚP' if m1.found else '❌ KHÔNG KHỚP'} (Độ khớp: {m1.confidence:.2f} [{m1.template_name}])")
-            self.on_engine_log(f"   - Nút Giật Cần : {'✅ KHỚP' if m2.found else '❌ KHÔNG KHỚP'} (Độ khớp: {m2.confidence:.2f} [{m2.template_name}])")
-            self.on_engine_log(f"   - Nút Bảo Quản : {'✅ KHỚP' if m3.found else '❌ KHÔNG KHỚP'} (Độ khớp: {m3.confidence:.2f} [{m3.template_name}])")
-            self.on_engine_log(f"   - Bảng Sửa Cần : {'⚠️ KHỚP (CẦN HỎNG)' if m4.found else '❌ KHÔNG KHỚP'} (Độ khớp: {m4.confidence:.2f} [{m4.template_name}])")
-            if loc is not None:
-                self.on_engine_log(f"   - Tên Nhân Vật : ✅ KHỚP ({loc.name}, độ khớp: {loc.score:.2f})")
-            else:
-                self.on_engine_log("   - Tên Nhân Vật : ❌ KHÔNG KHỚP (Chưa thấy tên trên màn hình)")
-            self.on_engine_log(f"   👉 Ảnh chụp đã lưu vào: {save_path}")
-            self.on_engine_log("=" * 45)
-        except Exception as e:
-            self.on_engine_log(f"❌ [LỖI SOI MẮT BOT]: {e}")
+    def stop_bot(self) -> Dict[str, Any]:
+        self.engine.stop()
+        return {"ok": True}
 
-    def _toggle_character_lock(self):
-        if self.is_char_locked.get():
-            # Mở khóa để người dùng chọn tên
-            self.is_char_locked.set(False)
-            self.char_combo.config(state="readonly")
-            self.btn_char_lock.config(text="🔓 Khóa lại", bg="#f5a97f", fg="#181825")
-            self.lbl_char_note.config(text="Hãy chọn tên rồi bấm Khóa", fg="#f5a97f")
+    def set_control_mode(self, new_mode: str) -> Dict[str, Any]:
+        if new_mode not in ("pc_keyboard", "emulator_click"):
+            return {"ok": False, "control_mode": self.control_mode}
+        if self.control_mode == new_mode:
+            return {"ok": True, "control_mode": self.control_mode}
+
+        self.control_mode = new_mode
+        if "fishing" not in self.config:
+            self.config["fishing"] = {}
+        self.config["fishing"]["control_mode"] = new_mode
+        save_config(self.config, self.config_path)
+
+        if self.engine is not None:
+            self.engine.set_control_mode(new_mode)
+
+        is_emu = new_mode == "emulator_click"
+        self.on_engine_log(
+            "📱 [CHẾ ĐỘ] Đã chuyển sang Giả lập LDPlayer (Click an toàn + đa độ phân giải)."
+            if is_emu
+            else "🖥️ [CHẾ ĐỘ] Đã chuyển về PC (100% phím F / Space DirectInput)."
+        )
+        return {"ok": True, "control_mode": self.control_mode}
+
+    def toggle_character_lock(self) -> Dict[str, Any]:
+        if self.character_locked:
+            self.character_locked = False
+            if "fishing" not in self.config:
+                self.config["fishing"] = {}
+            self.config["fishing"]["character_locked"] = False
+            save_config(self.config, self.config_path)
         else:
-            # Khóa lựa chọn
-            self._lock_character()
+            self._apply_and_save_character(self.selected_character)
+        return {
+            "characters": self._character_options(),
+            "selected_character": self.selected_character,
+            "character_locked": self.character_locked,
+        }
 
-    def _lock_character(self):
-        self.is_char_locked.set(True)
-        self.char_combo.config(state="disabled")
-        self.btn_char_lock.config(text="🔒 Đã khóa", bg="#313244", fg="#a6da95")
-        self.lbl_char_note.config(text="Chỉ quét 1 tên", fg="#6e738d")
-        self._apply_and_save_character()
+    def select_character(self, filename: str) -> Dict[str, Any]:
+        self._apply_and_save_character(filename or "columbinaa.png")
+        return {
+            "characters": self._character_options(),
+            "selected_character": self.selected_character,
+            "character_locked": self.character_locked,
+        }
 
-    def _on_character_combobox_selected(self, event=None):
-        # Tự động khóa và lưu ngay khi chọn từ danh sách
-        self._lock_character()
-
-    def _apply_and_save_character(self):
-        display_name = self.char_var.get()
-        filename = self.char_display_to_file.get(display_name, "columbinaa.png")
+    def _apply_and_save_character(self, filename: str) -> None:
+        self.selected_character = filename
+        self.character_locked = True
         if filename == "__AUTO__":
             tpl_path = "AUTO"
         else:
@@ -1267,12 +422,12 @@ class AutoFishingApp:
             self.config["templates"] = {}
         self.config["templates"]["b2_ten_nhan_vat"] = tpl_path
         self.config["templates"]["b2_vat_neo"] = tpl_path
+        save_config(self.config, self.config_path)
 
-        save_config(self.config)
-
-        if hasattr(self, "engine") and self.engine is not None:
+        if self.engine is not None:
             name_thresh = self.config.get("thresholds", {}).get("b2_ten_nhan_vat", 0.65)
             from core.plate_locator import PlateLocator, PlateTracker
+
             loc_thresh = min(name_thresh, 0.55) if tpl_path == "AUTO" else name_thresh
             self.engine.plate_locator = PlateLocator(tpl_path, min_score=loc_thresh)
             self.engine.plate_tracker = PlateTracker(
@@ -1283,130 +438,232 @@ class AutoFishingApp:
             )
 
         if filename == "__AUTO__":
-            self.lbl_char_note.config(text="Tự nhận tên")
             self.on_engine_log("✨ [NHÂN VẬT] Đã bật chế độ Tự động nhận diện mọi nhân vật!")
         else:
-            self.lbl_char_note.config(text="Chỉ quét 1 tên")
-            self.on_engine_log(f"🔒 [NHÂN VẬT] Đã chọn và khóa: '{display_name}' ({filename}). Bot chỉ quét duy nhất template này!")
+            self.on_engine_log(
+                f"🔒 [NHÂN VẬT] Đã chọn và khóa: '{filename}'. Bot chỉ quét duy nhất template này!"
+            )
 
-    def _toggle_control_mode(self):
-        curr = self.control_mode_var.get()
-        new_mode = "emulator_click" if curr != "emulator_click" else "pc_keyboard"
-        self.control_mode_var.set(new_mode)
-        is_emu = (new_mode == "emulator_click")
-        self.btn_control_mode.config(
-            text="📱 Chế độ: Giả lập LDPlayer (Click an toàn)" if is_emu else "🖥️ Chế độ: PC (Phím F/Space)",
-            bg="#f5a97f" if is_emu else "#313244",
-            fg="#181825" if is_emu else "#8aadf4",
-        )
-        self.lbl_mode_note.config(
-            text="Click nút + hỗ trợ mọi độ phân giải" if is_emu else "Bấm để chuyển sang Giả lập LDPlayer"
-        )
-        if "fishing" not in self.config:
-            self.config["fishing"] = {}
-        self.config["fishing"]["control_mode"] = new_mode
-        save_config(self.config)
-        if hasattr(self, "engine") and self.engine is not None:
-            self.engine.set_control_mode(new_mode)
-        self.on_engine_log(
-            "📱 [CHẾ ĐỘ] Đã chuyển sang Giả lập LDPlayer (Click an toàn + đa độ phân giải)."
-            if is_emu else
-            "🖥️ [CHẾ ĐỘ] Đã chuyển về PC (100% phím F / Space DirectInput)."
-        )
-
-    def _capture_new_character(self):
-        """Captures the center player's green name plate from screen, normalizes it, and saves to archive/."""
+    def prepare_capture_character(self) -> Dict[str, Any]:
+        """Captures current screen and validates that a green name plate is visible."""
         try:
             frame, _ = self.engine.capturer.capture(None)
         except Exception as e:
-            messagebox.showerror("Lỗi Chụp Màn Hình", f"Không thể chụp màn hình: {e}")
-            return
+            return {"ok": False, "message": f"Không thể chụp màn hình: {e}"}
 
-        from core.plate_locator import PlateLocator, capture_player_plate
+        from core.plate_locator import PlateLocator
+
         cands = PlateLocator("AUTO", min_score=0.55).candidates(frame)
         if not cands:
-            messagebox.showinfo(
-                "Chưa thấy tên nhân vật",
-                "Không tìm thấy bảng tên màu xanh lá trên màn hình.\n"
-                "Hãy mở game Play Together rõ ràng (đứng một mình ở giữa màn hình) rồi bấm '📷 Chụp tên' lại,\n"
-                "hoặc chọn '✨ Tự động (Mọi nhân vật)' trong danh sách."
-            )
-            return
+            return {
+                "ok": False,
+                "message": "Không tìm thấy bảng tên xanh lá trên màn hình. Hãy mở game rõ ràng rồi thử lại.",
+            }
+        self._pending_capture_frame = frame
+        return {"ok": True}
 
-        raw_name = simpledialog.askstring(
-            "Lưu Tên Nhân Vật Mới",
-            "Đã phát hiện bảng tên xanh lá!\nNhập tên nhân vật (không dấu, viết liền, VD: huynguyen):",
-            parent=self.root
-        )
-        if not raw_name or not raw_name.strip():
-            return
-        slug = re.sub(r"[^a-zA-Z0-9_-]+", "", raw_name.strip().lower())
+    def confirm_capture_character(self, raw_name: str) -> Dict[str, Any]:
+        """Normalizes and saves the captured plate under archive/<slug>.png and locks it."""
+        if self._pending_capture_frame is None:
+            return {"ok": False, "message": "Chưa có khung hình chụp tên."}
+        slug = re.sub(r"[^a-zA-Z0-9_-]+", "", (raw_name or "").strip().lower())
         if not slug:
-            messagebox.showwarning("Tên không hợp lệ", "Vui lòng chỉ nhập chữ cái không dấu hoặc số (a-z, 0-9).")
-            return
+            return {"ok": False, "message": "Vui lòng nhập tên không dấu (a-z, 0-9)."}
+
+        from core.plate_locator import capture_player_plate
 
         filename = f"{slug}.png"
         save_path = os.path.join("assets", "B2_DangCau", "vat_neo_ten", "archive", filename)
-        hit = capture_player_plate(frame, save_path)
+        hit = capture_player_plate(self._pending_capture_frame, save_path)
+        self._pending_capture_frame = None
         if hit is None or not os.path.exists(save_path):
-            messagebox.showerror("Lỗi Lưu Ảnh", "Không thể cắt và lưu bảng tên từ màn hình hiện tại.")
-            return
+            return {"ok": False, "message": "Không thể cắt và lưu bảng tên từ màn hình hiện tại."}
 
-        self.char_list = [("✨ Tự động (Mọi nhân vật)", "__AUTO__")] + get_available_characters()
-        self.char_display_to_file = {d: f for d, f in self.char_list}
-        self.char_file_to_display = {f: d for d, f in self.char_list}
-        self.char_combo.config(values=[d for d, _ in self.char_list])
-
-        display_name = self.char_file_to_display.get(filename, slug.capitalize())
-        self.char_var.set(display_name)
-        self._lock_character()
+        self._apply_and_save_character(filename)
         self.on_engine_log(f"📷 [CHỤP TÊN MỚI] Đã lưu & chuẩn hóa '{save_path}' (scale gốc {hit.scale:.2f}x)!")
+        return {
+            "ok": True,
+            "characters": self._character_options(),
+            "selected_character": self.selected_character,
+            "character_locked": self.character_locked,
+        }
 
-    def start_bot(self):
-        if self.farm_engine.state != FarmState.STOPPED and self.farm_engine.state != FarmState.COMPLETED:
-            messagebox.showwarning("Cảnh Báo", "Bot Nông Trại đang chạy! Vui lòng bấm [F6] để dừng Nông Trại trước khi bật Câu Cá.")
-            return
-        self.engine.start()
+    def test_bot_vision(self) -> Dict[str, Any]:
+        try:
+            import cv2
 
-    def stop_bot(self):
-        self.engine.stop()
+            full_frame, offset = self.engine.capturer.capture(None)
+            h, w = full_frame.shape[:2]
+            save_path = r"assets\anh_man_hinh_bot_thay.png"
+            cv2.imwrite(save_path, full_frame)
 
-    def on_engine_log(self, msg: str):
-        self.log_queue.put(msg)
+            templates = self.config.get("templates", {})
+            thresholds = self.config.get("thresholds", {})
+            m1 = self.engine.matcher.match_any(
+                full_frame, templates.get("b1_quang_can"), threshold=thresholds.get("b1_quang_can", 0.70)
+            )
+            m2 = self.engine.matcher.match_any(
+                full_frame, templates.get("b2_giat_can"), threshold=thresholds.get("b2_giat_can", 0.70)
+            )
+            m3 = self.engine.matcher.match_any(
+                full_frame, templates.get("b3_bao_quan"), threshold=thresholds.get("b3_bao_quan", 0.70)
+            )
+            m4 = self.engine.matcher.match_any(
+                full_frame,
+                templates.get("b4_sua_can_title", "assets/B4_SuaCan/title"),
+                threshold=thresholds.get("b4_sua_can", 0.70),
+            )
+            loc = self.engine.name_locator.locate(full_frame, offset)
 
-    def on_engine_state_change(self, new_state: BotState):
-        self.root.after(0, self._update_state_ui, new_state)
+            self.on_engine_log("=" * 45)
+            self.on_engine_log(f"📸 [SOI MẮT BOT] Đã chụp màn hình ({w}x{h})!")
+            self.on_engine_log(f"   - Nút Quăng Cần: {'✅ KHỚP' if m1.found else '❌ KHÔNG KHỚP'} ({m1.confidence:.2f})")
+            self.on_engine_log(f"   - Nút Giật Cần : {'✅ KHỚP' if m2.found else '❌ KHÔNG KHỚP'} ({m2.confidence:.2f})")
+            self.on_engine_log(f"   - Nút Bảo Quản : {'✅ KHỚP' if m3.found else '❌ KHÔNG KHỚP'} ({m3.confidence:.2f})")
+            self.on_engine_log(f"   - Bảng Sửa Cần : {'⚠️ KHỚP' if m4.found else '❌ KHÔNG KHỚP'} ({m4.confidence:.2f})")
+            if loc is not None:
+                self.on_engine_log(f"   - Tên Nhân Vật : ✅ KHỚP ({loc.name}, {loc.score:.2f})")
+            else:
+                self.on_engine_log("   - Tên Nhân Vật : ❌ KHÔNG KHỚP (Chưa thấy tên trên màn hình)")
+            self.on_engine_log(f"   👉 Ảnh chụp đã lưu vào: {save_path}")
+            self.on_engine_log("=" * 45)
+            return {"ok": True}
+        except Exception as e:
+            self.on_engine_log(f"❌ [LỖI SOI MẮT BOT]: {e}")
+            return {"ok": False}
 
-    def on_fish_caught(self):
-        self.fish_count += 1
-        self.root.after(0, self._update_fish_count)
+    def set_auto_clear(self, target: str, enabled: bool) -> Dict[str, Any]:
+        val = bool(enabled)
+        if target == "simple":
+            self.auto_clear_simple = val
+        elif target == "debug":
+            self.auto_clear_debug = val
+        elif target == "farm":
+            self.auto_clear_farm = val
+        return {"ok": True}
 
-    def _update_fish_count(self):
-        self.counter_lbl.config(text=f"🐟 {self.fish_count} con")
+    def copy_debug_log(self, text: str) -> Dict[str, Any]:
+        ok = _copy_text_to_clipboard_win32(text or "")
+        return {"ok": ok}
 
-    def _update_state_ui(self, state: BotState):
-        if state == BotState.IDLE or state == BotState.STOPPED:
-            self.status_lbl.config(text="🔴 ĐÃ DỪNG (F1)", fg="#ed8796")
-            self.ticker_lbl.config(text="Sẵn sàng")
-        elif state == BotState.STAGE_1:
-            self.status_lbl.config(text="🎣 B1: Quăng Cần", fg="#89b4fa")
-            self.ticker_lbl.config(text="Đang quăng cần...")
-        elif state == BotState.STAGE_2:
-            self.status_lbl.config(text="🎯 B2: Canh Cá", fg="#f9e2af")
-            self.ticker_lbl.config(text="Đang canh chừng dấu '!'...")
-        elif state == BotState.STAGE_3:
-            self.status_lbl.config(text="📦 B3: Lưu Balo", fg="#a6da95")
-            self.ticker_lbl.config(text="Đang lưu cá vào balo...")
-        elif state == BotState.STAGE_REPAIR:
-            self.status_lbl.config(text="🔧 Sửa Cần", fg="#cba6f7")
-            self.ticker_lbl.config(text="Đang sửa cần câu...")
+    def open_logs_folder(self, opener: Optional[Callable[[str], None]] = None) -> Dict[str, Any]:
+        """Opens the persistent audit logs directory in Windows Explorer."""
+        try:
+            os.makedirs(self.audit_logger.logs_dir, exist_ok=True)
+            if opener is not None:
+                opener(self.audit_logger.logs_dir)
+            else:
+                os.startfile(self.audit_logger.logs_dir)
+            return {"ok": True, "path": self.audit_logger.logs_dir}
+        except Exception as e:
+            return {"ok": False, "message": str(e)}
 
-    def _format_simple_log(self, msg: str):
-        if any(skip in msg for skip in ("⏱ [ĐO ĐẠC]", "└ tốn nhiều nhất", "[HIỆU NĂNG]", "record_full", "corpus/stuck", "tự động dọn dẹp")):
+    # --- Farm API ---
+    def start_farm_bot(self) -> Dict[str, Any]:
+        if self.engine.state not in (BotState.STOPPED, BotState.IDLE):
+            msg = "Bot Câu Cá đang chạy! Vui lòng bấm [F2] để dừng câu cá trước khi bật Nông Trại."
+            self.event_queue.put({"type": "toast", "message": msg})
+            return {"ok": False, "message": msg}
+        if not self.farm_cfg_mgr.get_enabled_rules():
+            msg = "Vui lòng tích chọn ít nhất 1 loại quả trong bảng nông sản trước khi bắt đầu!"
+            self.event_queue.put({"type": "toast", "message": msg})
+            return {"ok": False, "message": msg}
+        self._set_mini_mode(True)
+        self.farm_engine.start()
+        return {"ok": True}
+
+    def stop_farm_bot(self) -> Dict[str, Any]:
+        self.farm_engine.stop()
+        if self.is_mini:
+            self._set_mini_mode(False)
+        return {"ok": True}
+
+    def toggle_fruit(self, name: str) -> Dict[str, Any]:
+        rule = self.farm_cfg_mgr.get_rule(name)
+        if rule:
+            rule.enabled = not rule.enabled
+            self.farm_cfg_mgr.save()
+            status = "ĐÃ CHỌN" if rule.enabled else "ĐÃ BỎ"
+            self.on_farm_log(f"💾 {status} quả '{name}' vào danh sách thu hoạch.")
+        return {"farm_rules": self._farm_rules_payload(), "farm_auto_sell": bool(self.farm_cfg_mgr.auto_sell)}
+
+    def update_fruit_kg(self, name: str, val_str: str) -> Dict[str, Any]:
+        try:
+            val = float(str(val_str).strip()) if str(val_str).strip() else 0.0
+        except ValueError:
+            val = 0.0
+        rule = self.farm_cfg_mgr.get_rule(name)
+        if rule:
+            rule.max_kg = val
+            self.farm_cfg_mgr.save()
+            if val > 0:
+                self.on_farm_log(f"💾 Đã lưu: '{name}' -> Chỉ thu quả < {val:.2f} kg (Bỏ qua quả khổng lồ).")
+            else:
+                self.on_farm_log(f"💾 Đã lưu: '{name}' -> Thu hoạch tất cả không giới hạn số kg.")
+        return {"farm_rules": self._farm_rules_payload(), "farm_auto_sell": bool(self.farm_cfg_mgr.auto_sell)}
+
+    def add_fruit(self, name: str, kg_str: str, exclude_mutation: bool = True) -> Dict[str, Any]:
+        clean = (name or "").strip()
+        if clean:
+            try:
+                val = float(str(kg_str).strip()) if str(kg_str).strip() else 0.0
+            except ValueError:
+                val = 0.0
+            excl = bool(exclude_mutation)
+            self.farm_cfg_mgr.set_rule(clean, max_kg=val, enabled=True, exclude_mutation=excl)
+            mut_lbl = "Trừ ĐB" if excl else "Thu cả ĐB"
+            if val > 0:
+                self.on_farm_log(f"➕ Đã thêm quả '{clean}' (Chỉ thu < {val:.2f} kg | {mut_lbl})!")
+            else:
+                self.on_farm_log(f"➕ Đã thêm quả '{clean}' (Thu hoạch tất cả | {mut_lbl})!")
+        return {"farm_rules": self._farm_rules_payload(), "farm_auto_sell": bool(self.farm_cfg_mgr.auto_sell)}
+
+    def toggle_fruit_mutation(self, name: str) -> Dict[str, Any]:
+        rule = self.farm_cfg_mgr.get_rule(name)
+        if rule:
+            new_val = not bool(rule.exclude_mutation)
+            self.farm_cfg_mgr.set_exclude_mutation(name, new_val)
+            status = "🛡️ BẬT 'Ngoại trừ trái đột biến'" if new_val else "⚡ TẮT 'Ngoại trừ trái đột biến' (thu cả ĐB)"
+            self.on_farm_log(f"💾 [{name}] {status}.")
+        return {"farm_rules": self._farm_rules_payload(), "farm_auto_sell": bool(self.farm_cfg_mgr.auto_sell)}
+
+    def set_all_fruits_mutation(self, exclude_mutation: bool) -> Dict[str, Any]:
+        val = bool(exclude_mutation)
+        self.farm_cfg_mgr.set_all_exclude_mutation(val)
+        status = "🛡️ BẬT 'Ngoại trừ trái đột biến' cho TẤT CẢ" if val else "⚡ TẮT 'Ngoại trừ trái đột biến' cho TẤT CẢ"
+        self.on_farm_log(f"💾 {status}.")
+        return {"farm_rules": self._farm_rules_payload(), "farm_auto_sell": bool(self.farm_cfg_mgr.auto_sell)}
+
+    def delete_fruit(self, name: str) -> Dict[str, Any]:
+        self.farm_cfg_mgr.remove_rule(name)
+        self.on_farm_log(f"🗑️ Đã xóa loại quả '{name}'.")
+        return {"farm_rules": self._farm_rules_payload(), "farm_auto_sell": bool(self.farm_cfg_mgr.auto_sell)}
+
+    def set_auto_sell(self, enabled: bool) -> Dict[str, Any]:
+        self.farm_cfg_mgr.auto_sell = bool(enabled)
+        self.farm_cfg_mgr.save()
+        status = "BẬT" if self.farm_cfg_mgr.auto_sell else "TẮT"
+        self.on_farm_log(f"💾 Đã {status} chế độ tự động bán tại Oliver khi đầy túi.")
+        return {"farm_auto_sell": bool(self.farm_cfg_mgr.auto_sell)}
+
+    def confirm_uac_relaunch(self) -> Dict[str, Any]:
+        from core.input_sim import request_uac_relaunch
+
+        if request_uac_relaunch():
+            self.close_window()
+            return {"ok": True}
+        return {"ok": False}
+
+    # --- Engine Callbacks ---
+    def _format_simple_log(self, msg: str) -> Optional[Tuple[str, str]]:
+        if any(
+            skip in msg
+            for skip in ("⏱ [ĐO ĐẠC]", "└ tốn nhiều nhất", "[HIỆU NĂNG]", "record_full", "corpus/stuck", "tự động dọn dẹp")
+        ):
             return None
 
         if "Đã thấy nút Quăng Cần" in msg:
-            m = re.search(r"Click tại \((\d+),\s*(\d+)\)", msg)
+            m = re.search(r"Click(?: an toàn)? tại \((\d+),\s*(\d+)\)", msg)
             coords = f" tại ({m.group(1)}, {m.group(2)})" if m else ""
             return (f"🎣 [BƯỚC 1] Đã quăng cần câu{coords}", "STEP_CAST")
 
@@ -1423,21 +680,19 @@ class AutoFishingApp:
             coords = f" tại ({m.group(1)}, {m.group(2)})" if m else ""
             return (f"⚡ [BƯỚC 2] CÁ CẮN! Dấu '!'{coords}", "STEP_BITE")
 
-        if "KÍCH HOẠT: Giật cần" in msg:
-            m = re.search(r"tại nút bấm \((\d+),\s*(\d+)\)", msg)
+        if "KÍCH HOẠT:" in msg:
+            m = re.search(r"tại(?: nút bấm)? \((\d+),\s*(\d+)\)", msg)
             coords = f" tại ({m.group(1)}, {m.group(2)})" if m else ""
             return (f"💥 Đã bấm giật cần{coords}!", "STEP_BITE")
 
         if "Lưu Cá Vào Balo" in msg and "==>" in msg:
             return ("📦 [BƯỚC 3] Đang chờ kéo cá lên...", "STEP_WAIT")
 
-        if "Đã thấy nút Bảo Quản" in msg:
-            m = re.search(r"Click tại \((\d+),\s*(\d+)\)", msg)
-            coords = f" tại ({m.group(1)}, {m.group(2)})" if m else ""
-            return (f"📦 [BƯỚC 3] ĐÃ ẤN BẢO QUẢN{coords}! (+1 cá 🐟)", "STEP_KEEP")
+        if "Đã thấy popup Bảo Quản" in msg or "Đã thấy nút Bảo Quản" in msg:
+            return ("📦 [BƯỚC 3] ĐÃ BẢO QUẢN CÁ! (+1 cá 🐟)", "STEP_KEEP")
 
         if "HOÀN THÀNH 1 VÒNG CÂU" in msg:
-            sep = "━" * 38
+            sep = "━" * 32
             return (f"{sep}\n✨ XONG 1 VÒNG CÂU (Tổng: {self.fish_count} con 🐟)\n{sep}", "ROUND_COMPLETE")
 
         if "TỰ SỬA TRẠNG THÁI" in msg:
@@ -1458,7 +713,7 @@ class AutoFishingApp:
                 return ("🔧 [SỬA CẦN] Đã bấm trả tiền sửa...", "STEP_REPAIR")
             if "Đang chờ nút xanh OK" in msg:
                 return ("🔧 [SỬA CẦN] Đang chờ sửa chữa...", "STEP_REPAIR")
-            if "Đã định vị nút OK" in msg:
+            if "Đã định vị nút OK" in msg or "Click nút OK sửa cần" in msg:
                 return ("🔧 [SỬA CẦN] Đã bấm nút OK xác nhận!", "STEP_REPAIR")
             if "SỬA CẦN HOÀN THÀNH" in msg:
                 return ("✅ [SỬA CẦN] Sửa chữa hoàn tất! Tiếp tục.", "STEP_REPAIR")
@@ -1474,72 +729,181 @@ class AutoFishingApp:
 
         return None
 
-    def _process_log_queue(self):
-        while not self.log_queue.empty():
-            msg = self.log_queue.get_nowait()
+    def on_engine_log(self, msg: str) -> None:
+        debug_tag = None
+        if "PHÁT HIỆN" in msg or "HOÀN THÀNH" in msg or "✅" in msg:
+            debug_tag = "SUCCESS"
+        elif "CẢNH BÁO" in msg or "HẾT GIỜ" in msg or "⚠️" in msg:
+            debug_tag = "WARN"
+        elif "LỖI" in msg or "⏹" in msg:
+            debug_tag = "ALERT"
+        elif "📊" in msg:
+            debug_tag = "STATS"
+        elif any(k in msg for k in ("🔍", "🚀", "🎣", "🔧", "🔄")):
+            debug_tag = "INFO"
 
-            tag = None
-            if "PHÁT HIỆN" in msg or "HOÀN THÀNH" in msg or "✅" in msg:
-                tag = "SUCCESS"
-            elif "CẢNH BÁO" in msg or "HẾT GIỜ" in msg or "⚠️" in msg:
-                tag = "WARN"
-            elif "LỖI" in msg or "⏹" in msg:
-                tag = "ALERT"
-            elif "📊" in msg:
-                tag = "STATS"
-            elif "🔍" in msg or "🚀" in msg or "🎣" in msg or "🔧" in msg or "🔄" in msg:
-                tag = "INFO"
+        parsed = self._format_simple_log(msg)
+        sim_text, sim_tag = parsed if parsed is not None else (None, None)
+        ticker = None
+        if sim_text:
+            clean = sim_text.replace("\n", " ").strip()
+            if "━" in clean:
+                clean = f"✨ Xong 1 vòng ({self.fish_count} cá)"
+            ticker = (clean[:37] + "…") if len(clean) > 38 else clean
 
-            self.debug_text.insert(tk.END, msg + "\n", tag)
-            self.debug_text.see(tk.END)
+        self.event_queue.put(
+            {
+                "type": "fishing_log",
+                "raw": msg,
+                "debug_tag": debug_tag,
+                "simple_text": sim_text,
+                "simple_tag": sim_tag,
+                "ticker": ticker,
+            }
+        )
+        if getattr(self, "audit_logger", None) is not None:
+            lvl = "ERROR" if debug_tag == "ALERT" else ("WARN" if debug_tag == "WARN" else "INFO")
+            self.audit_logger.log("fishing", msg, level=lvl)
 
-            parsed = self._format_simple_log(msg)
-            if parsed is not None:
-                sim_text, sim_tag = parsed
-                self.simple_text.insert(tk.END, sim_text + "\n", sim_tag)
-                self.simple_text.see(tk.END)
+    def on_engine_state_change(self, new_state: BotState) -> None:
+        self.event_queue.put({"type": "fishing_state", "state": new_state.name})
 
-                clean_ticker = sim_text.replace("\n", " ").strip()
-                if "━" in clean_ticker:
-                    clean_ticker = f"✨ Xong 1 vòng ({self.fish_count} cá)"
-                self.ticker_lbl.config(text=clean_ticker[:32])
+    def on_fish_caught(self) -> None:
+        self.fish_count += 1
+        self.event_queue.put({"type": "fish_count", "count": self.fish_count})
 
+    def on_engine_mode_changed(self, new_mode: str) -> None:
+        self.control_mode = new_mode
+        self.event_queue.put({"type": "mode_changed", "mode": new_mode})
+
+    def on_engine_elevation_needed(self) -> None:
+        self.event_queue.put({"type": "uac_prompt"})
+
+    def on_farm_log(self, msg: str) -> None:
+        tag = "INFO"
+        if "ĐÃ THU HOẠCH" in msg or "THU HOẠCH THÀNH CÔNG" in msg or "🎉" in msg or "✨" in msg:
+            tag = "HARVEST"
+            if "Đang thu" in msg or "Đã bấm" in msg:
+                self.farm_harvest_count += 1
+        elif "BỎ QUA" in msg or "khổng lồ" in msg.lower() or "vượt ngưỡng" in msg.lower() or ">= " in msg:
+            tag = "SKIP_HEAVY"
+        elif "ĐẦY TÚI" in msg or "Túi đã đầy" in msg:
+            tag = "BAG_FULL"
+        elif "BÁN" in msg or "Oliver" in msg:
+            tag = "SELL"
+            if "BÁN THÀNH CÔNG" in msg:
+                self.farm_sell_count += 1
+        elif "⚠️" in msg or "LỖI" in msg:
+            tag = "WARN"
+
+        self.event_queue.put({"type": "farm_log", "raw": msg, "tag": tag})
+        self.event_queue.put(
+            {
+                "type": "farm_counts",
+                "harvest_count": self.farm_harvest_count,
+                "sell_count": self.farm_sell_count,
+            }
+        )
+        if getattr(self, "audit_logger", None) is not None:
+            lvl = "WARN" if tag == "WARN" else "INFO"
+            self.audit_logger.log("farm", msg, level=lvl)
+
+    def on_farm_state_change(self, new_state: FarmState) -> None:
+        self.event_queue.put({"type": "farm_state", "state": new_state.name})
+        if new_state in (FarmState.STOPPED, FarmState.COMPLETED) and self.is_mini:
+            self._set_mini_mode(False)
+
+
+class AutoFishingApp:
+    """PyWebView desktop shell hosting the Obsidian Glass UI and BotAppController."""
+
+    def __init__(self, controller: Optional[BotAppController] = None):
+        import webview
+
+        self.controller = controller or BotAppController()
+        html_path = os.path.join(BASE_DIR, "ui", "obsidian_glass.html")
+        self.hwnd: Optional[int] = None
+        self.window = webview.create_window(
+            title="Auto Fishing Bot - Play Together [Pro Edition]",
+            url=html_path,
+            js_api=self.controller,
+            width=EXPANDED_SIZE[0],
+            height=EXPANDED_SIZE[1],
+            min_size=(400, 220),
+            resizable=True,
+            frameless=True,
+            easy_drag=False,
+            on_top=True,
+            background_color="#0c0f18",
+        )
+        self.window.events.loaded += self._on_window_loaded
+        self.window.events.closing += self._on_window_closing
+
+        self.controller.bind_window_callbacks(
+            on_resize=self._resize_window,
+            on_topmost=self._set_topmost,
+            on_opacity=self._set_opacity,
+            on_minimize=self.window.minimize,
+            on_close=self.window.destroy,
+        )
+
+    def _ensure_hwnd(self) -> Optional[int]:
+        if not self.hwnd:
+            self.hwnd = get_window_hwnd(self.window)
+        return self.hwnd
+
+    def _on_window_loaded(self) -> None:
+        hwnd = self._ensure_hwnd()
+        if hwnd:
+            apply_windows11_rounded_corners(hwnd)
+            set_window_topmost(hwnd, self.controller.is_topmost)
+
+    def _on_window_closing(self) -> None:
+        self.controller.shutdown()
+
+    def _resize_window(self, w: int, h: int) -> None:
         try:
-            line_count_sim = int(self.simple_text.index("end-1c").split(".")[0])
-            if line_count_sim > 300:
-                self.simple_text.delete("1.0", f"{line_count_sim - 200}.0")
-
-            line_count_dbg = int(self.debug_text.index("end-1c").split(".")[0])
-            if line_count_dbg > 500:
-                self.debug_text.delete("1.0", f"{line_count_dbg - 350}.0")
+            self.window.resize(w, h)
         except Exception:
             pass
 
-        self.root.after(80, self._process_log_queue)
+    def _set_topmost(self, topmost: bool) -> None:
+        hwnd = self._ensure_hwnd()
+        if hwnd:
+            set_window_topmost(hwnd, topmost)
+        else:
+            try:
+                self.window.on_top = topmost
+            except Exception:
+                pass
 
-    def on_close(self):
-        self.engine.stop()
-        self.farm_engine.stop()
-        self.hotkey_mgr.unregister_all()
-        self.root.destroy()
-        sys.exit(0)
+    def _set_opacity(self, alpha: float) -> None:
+        hwnd = self._ensure_hwnd()
+        if hwnd:
+            set_window_opacity(hwnd, alpha)
+
+    def run(self) -> None:
+        import webview
+
+        webview.start(gui="edgechromium", debug=False)
 
 
-def main():
+def main() -> None:
     try:
-        root = tk.Tk()
-        app = AutoFishingApp(root)
-        root.mainloop()
+        app = AutoFishingApp()
+        app.run()
     except Exception as e:
         import traceback
+
         with open("crash_log.txt", "w", encoding="utf-8") as f:
             traceback.print_exc(file=f)
         try:
-            from tkinter import messagebox
-            root = tk.Tk()
-            root.withdraw()
-            messagebox.showerror("Lỗi Khởi Động", f"Ứng dụng gặp lỗi khi khởi động:\n{e}\n\nXem chi tiết tại file crash_log.txt")
-            root.destroy()
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                f"Ứng dụng gặp lỗi khi khởi động:\n{e}\n\nXem chi tiết tại file crash_log.txt",
+                "Lỗi Khởi Động - AutoFishingBot",
+                0x10,
+            )
         except Exception:
             pass
 

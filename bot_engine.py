@@ -6,9 +6,9 @@ from enum import Enum
 from typing import Dict, Any, Optional, Tuple, Callable
 from datetime import datetime
 
-from core.screen_capture import ScreenCapturer
+from core.screen_capture import ScreenCapturer, has_pc_play_together_window, find_emulator_render_rect, find_emulator_window_and_rect
 from core.detector import TemplateMatcher, MatchResult
-from core.input_sim import InputSimulator
+from core.input_sim import InputSimulator, is_process_elevated, is_window_elevated
 from core.diagnostics import StageTwoRecorder
 from core.head_locator import NameLocator
 from core.plate_locator import PlateLocator, PlateTracker
@@ -52,38 +52,43 @@ class BotEngine:
         config: Dict[str, Any],
         on_log: Optional[Callable[[str], None]] = None,
         on_state_change: Optional[Callable[[BotState], None]] = None,
-        on_fish_caught: Optional[Callable[[], None]] = None
+        on_fish_caught: Optional[Callable[[], None]] = None,
+        on_mode_change: Optional[Callable[[str], None]] = None,
+        on_elevation_needed: Optional[Callable[[], None]] = None,
     ):
         self.config = config
         self.state = BotState.IDLE
         self.on_log = on_log
         self.on_state_change = on_state_change
         self.on_fish_caught = on_fish_caught
+        self.on_mode_change = on_mode_change
+        self.on_elevation_needed = on_elevation_needed
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._pause_event = threading.Event()
-
-        # Dependencies
-        self.capturer = ScreenCapturer()
-        self.matcher = TemplateMatcher()
-        self.input_sim = InputSimulator()
-        self.stats = {"bite_seen": 0, "caught": 0, "missed_after_click": 0, "lost_before_bite": 0}
-        self.recorder = StageTwoRecorder()  # Step 0: evidence for bite-detection debugging
 
         # Control mode: "pc_keyboard" (default: 100% DirectInput F/Space) or "emulator_click" (LDPlayer/Android safe click)
         fishing_cfg = config.get("fishing", {})
         self.control_mode: str = str(fishing_cfg.get("control_mode", "pc_keyboard"))
         self.emulator_mode: bool = (self.control_mode == "emulator_click")
 
+        # Dependencies
+        self.capturer = ScreenCapturer(emulator_mode=self.emulator_mode)
+        self.matcher = TemplateMatcher()
+        self.input_sim = InputSimulator(emulator_mode=self.emulator_mode)
+        self.stats = {"bite_seen": 0, "caught": 0, "missed_after_click": 0, "lost_before_bite": 0}
+        self.audit_logger: Optional[Any] = None
+        self.recorder = StageTwoRecorder()  # Step 0: evidence for bite-detection debugging
+
         # Character locator: PlateLocator + PlateTracker (P1a: blob-based, hue-mask, adaptive zoom)
         name_tpl = config.get("templates", {}).get("b2_ten_nhan_vat", "assets/B2_DangCau/vat_neo_ten")
         name_thresh = config.get("thresholds", {}).get("b2_ten_nhan_vat", 0.60)
         selected_char = str(fishing_cfg.get("selected_character", ""))
         if selected_char == "__AUTO__" or str(name_tpl).strip().upper() in ("AUTO", "__AUTO__"):
-            self.plate_locator = PlateLocator("AUTO", min_score=min(name_thresh, 0.55))
+            self.plate_locator = PlateLocator("AUTO", min_score=min(name_thresh, 0.55), emulator_mode=self.emulator_mode)
         else:
-            self.plate_locator = PlateLocator(name_tpl, min_score=name_thresh)
+            self.plate_locator = PlateLocator(name_tpl, min_score=name_thresh, emulator_mode=self.emulator_mode)
         self.plate_tracker = PlateTracker(self.plate_locator, center_x=None, center_corridor=150.0, min_score=min(name_thresh, 0.58))
         self.name_locator = self.plate_locator  # backward compatibility / telemetry fallback
 
@@ -127,7 +132,7 @@ class BotEngine:
             ScanTarget("card_ok",      tpls.get("b6_btn_ok", "assets/B6_GoiThe/btn_ok_card.png"), (0.38, 0.68, 0.62, 0.92), ths.get("b6_goi_the", 0.70)),
         ], emulator_mode=self.emulator_mode)
         self.watchdog = ProgressWatchdog(timeout_s=90.0)
-        self.cast_guard = CastButtonGuard()
+        self.cast_guard = CastButtonGuard(emulator_mode=self.emulator_mode)
 
         # Cached last known match for img1 and head ROI
         self._last_img1_match: Optional[MatchResult] = None
@@ -149,8 +154,149 @@ class BotEngine:
         """Switches between 'pc_keyboard' (DirectInput F/Space) and 'emulator_click' (LDPlayer safe click)."""
         self.control_mode = mode if mode in ("pc_keyboard", "emulator_click") else "pc_keyboard"
         self.emulator_mode = (self.control_mode == "emulator_click")
+        if hasattr(self, "capturer") and self.capturer is not None:
+            self.capturer.set_emulator_mode(self.emulator_mode)
+        if hasattr(self, "input_sim") and self.input_sim is not None:
+            self.input_sim.set_emulator_mode(self.emulator_mode)
+        if hasattr(self, "plate_locator") and self.plate_locator is not None:
+            self.plate_locator.set_emulator_mode(self.emulator_mode)
         if hasattr(self, "scanner") and self.scanner is not None:
             self.scanner.set_emulator_mode(self.emulator_mode)
+        if hasattr(self, "cast_guard") and self.cast_guard is not None:
+            self.cast_guard.set_emulator_mode(self.emulator_mode)
+        if self.on_mode_change:
+            try:
+                self.on_mode_change(self.control_mode)
+            except Exception:
+                pass
+
+    def needs_emulator_elevation(self) -> bool:
+        """True only when an open emulator window is itself elevated while this tool is not."""
+        emu_hwnd, _ = find_emulator_window_and_rect()
+        if emu_hwnd is None:
+            return False
+        return bool(is_window_elevated(emu_hwnd) and not is_process_elevated())
+
+    def _locate_reel_button(
+        self,
+        full_frame: np.ndarray,
+        full_offset: Tuple[int, int],
+        btn_path: Optional[str],
+        reel_floor: float,
+    ) -> MatchResult:
+        """Locates Stage 2 Reel button; uses multi-scale RegionScanner exclusively in emulator_mode."""
+        if self.emulator_mode:
+            sc_reel = self.scanner.scan(full_frame, origin=full_offset, names=["reel"])["reel"]
+            if sc_reel.found:
+                return MatchResult(
+                    found=True,
+                    confidence=sc_reel.score,
+                    x=sc_reel.x,
+                    y=sc_reel.y,
+                    w=sc_reel.w,
+                    h=sc_reel.h,
+                    template_name=sc_reel.template,
+                )
+            return MatchResult(found=False)
+
+        fh, fw = full_frame.shape[:2]
+        rx, ry = int(fw * 0.65), int(fh * 0.55)
+        action_roi = full_frame[ry:, rx:]
+        action_offset = (full_offset[0] + rx, full_offset[1] + ry)
+        cand = (
+            self.matcher.match(
+                action_roi,
+                btn_path,
+                threshold=reel_floor,
+                screen_offset=action_offset,
+                multi_scale=False,
+            )
+            if btn_path
+            else MatchResult(found=False)
+        )
+        if not cand.found:
+            sc_reel = self.scanner.scan(full_frame, origin=full_offset, names=["reel"])["reel"]
+            if sc_reel.found:
+                cand = MatchResult(
+                    found=True,
+                    confidence=sc_reel.score,
+                    x=sc_reel.x,
+                    y=sc_reel.y,
+                    w=sc_reel.w,
+                    h=sc_reel.h,
+                    template_name=sc_reel.template,
+                )
+        return cand
+
+    def _emulator_keep_click_point(self, kh: ScanHit) -> Tuple[int, int]:
+        """Generates a non-repeating random click inside the safe inner core of the Bảo quản pill."""
+        cx0 = kh.x + int(kh.w * 0.25)
+        cy0 = kh.y + int(kh.h * 0.22)
+        cw = max(12, int(kh.w * 0.50))
+        ch = max(10, int(kh.h * 0.56))
+        return self.matcher.get_random_click_point(
+            MatchResult(found=True, confidence=kh.score, x=cx0, y=cy0, w=cw, h=ch, template_name=kh.template),
+            margin=2,
+        )
+
+    def _emulator_box_click_point(self, x: int, y: int, w: int, h: int, margin: int = 8) -> Tuple[int, int]:
+        """Generates a non-repeating random click inside a button bounding box."""
+        return self.matcher.get_random_click_point(
+            MatchResult(found=True, confidence=1.0, x=int(x), y=int(y), w=max(12, int(w)), h=max(12, int(h))),
+            margin=margin,
+        )
+
+    @staticmethod
+    def _detect_emulator_fish_card_keep(
+        frame_bgr: np.ndarray,
+        origin: Tuple[int, int] = (0, 0),
+    ) -> Optional[ScanHit]:
+        """
+        Language-agnostic fallback detector for the mobile fish-card keep/store button
+        (white card on the right + paired Cyan Store pill on left & Yellow Show-off pill on right).
+        """
+        if frame_bgr is None or frame_bgr.size == 0:
+            return None
+        fh, fw = frame_bgr.shape[:2]
+        if fh < 120 or fw < 200:
+            return None
+
+        card_top = frame_bgr[int(fh * 0.14):int(fh * 0.38), int(fw * 0.62):int(fw * 0.94)]
+        if card_top.size == 0:
+            return None
+        white_frac = float(((card_top[:, :, 0] > 215) & (card_top[:, :, 1] > 215) & (card_top[:, :, 2] > 215)).mean())
+        if white_frac < 0.45:
+            return None
+
+        y0, y1 = int(fh * 0.74), int(fh * 0.96)
+        x0, x1 = int(fw * 0.56), int(fw * 0.97)
+        roi = frame_bgr[y0:y1, x0:x1]
+        if roi.size == 0:
+            return None
+
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+        m_cyan = cv2.inRange(hsv, (90, 115, 170), (109, 255, 255))
+        m_yell = cv2.inRange(hsv, (14, 145, 190), (29, 255, 255))
+        c_cnts, _ = cv2.findContours(m_cyan, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        y_cnts, _ = cv2.findContours(m_yell, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not c_cnts or not y_cnts:
+            return None
+
+        cx, cy, cw, ch = cv2.boundingRect(max(c_cnts, key=cv2.contourArea))
+        yx, yy, yw, yh = cv2.boundingRect(max(y_cnts, key=cv2.contourArea))
+        if cw < fw * 0.10 or ch < fh * 0.06:
+            return None
+        if abs(cy - yy) <= fh * 0.03 and abs(cw - yw) <= cw * 0.35 and yx > cx + cw * 0.80:
+            return ScanHit(
+                found=True,
+                score=0.90,
+                x=origin[0] + x0 + cx,
+                y=origin[1] + y0 + cy,
+                w=cw,
+                h=ch,
+                template="fish_card_bilingual_keep",
+            )
+        return None
 
     @staticmethod
     def _is_genuine_bag_full(
@@ -380,7 +526,24 @@ class BotEngine:
                 pass
 
     def _set_state(self, new_state: BotState):
+        prev_state = self.state
         self.state = new_state
+        if getattr(self, "audit_logger", None) is not None:
+            try:
+                self.audit_logger.set_context(
+                    "fishing",
+                    state=new_state.name,
+                    round_num=self.stats.get("caught", 0),
+                )
+                if prev_state != new_state:
+                    self.audit_logger.log(
+                        "fishing",
+                        f"State transition {prev_state.name} -> {new_state.name}",
+                        level="INFO",
+                        extra={"caught": self.stats.get("caught", 0)},
+                    )
+            except Exception:
+                pass
         if self.on_state_change:
             try:
                 self.on_state_change(new_state)
@@ -397,6 +560,10 @@ class BotEngine:
         """
         full_frame, offset = self.capturer.capture(None)
         hits = self.scanner.scan(full_frame, origin=offset)
+        if self.emulator_mode and not hits["keep"].found:
+            bilingual_keep = self._detect_emulator_fish_card_keep(full_frame, origin=offset)
+            if bilingual_keep is not None:
+                hits["keep"] = bilingual_keep
 
         is_bag_full, bag_hit = self._is_genuine_bag_full(full_frame, offset, hits["bag_toast"], hits["bag_speech"])
         if is_bag_full and bag_hit is not None:
@@ -473,10 +640,44 @@ class BotEngine:
             regions = cfg.get("regions", {})
             delays = cfg.get("delays", {})
 
+            if getattr(self, "audit_logger", None) is not None:
+                try:
+                    vp_init = self.capturer.get_emulator_viewport() if self.emulator_mode else None
+                    self.audit_logger.start_session(
+                        "fishing",
+                        header_meta={
+                            "control_mode": self.control_mode,
+                            "selected_character": cfg.get("fishing", {}).get("selected_character", ""),
+                            "bite_policy": cfg.get("bite_detector", {}).get("mode", "either"),
+                            "emulator_viewport": vp_init,
+                            "thresholds": thresholds,
+                        },
+                    )
+                except Exception:
+                    pass
+
             scan_interval = delays.get("scan_interval_ms", 100) / 1000.0
             hold_min = delays.get("click_hold_duration_min_ms", 40)
             hold_max = delays.get("click_hold_duration_max_ms", 90)
             margin = delays.get("click_margin_px", 5)
+
+            if not self.emulator_mode and not has_pc_play_together_window() and find_emulator_render_rect() is not None:
+                self.set_control_mode("emulator_click")
+                self._log("📱 [TỰ ĐỘNG GIẢ LẬP] Phát hiện cửa sổ LDPlayer/BlueStacks đang mở (không có bản Steam PC) -> Tự động chuyển sang chế độ Giả lập & khóa khung TheRender!")
+
+            if self.emulator_mode:
+                vp = self.capturer.get_emulator_viewport()
+                if vp is not None:
+                    self._log(f"📐 [KHUNG GIẢ LẬP] Đã khóa khung hình bên trong giả lập tại (x={vp[0]}, y={vp[1]}, {vp[2]}x{vp[3]})")
+                if self.needs_emulator_elevation():
+                    self._log("⚠️ [CẦN QUYỀN QUẢN TRỊ] Phát hiện cửa sổ giả lập đang chạy dưới quyền Administrator nên Windows chặn click chuột!")
+                    if self.on_elevation_needed:
+                        try:
+                            self.on_elevation_needed()
+                        except Exception:
+                            pass
+                    self.stop()
+                    return
 
             init_state = self._auto_detect_state()
             self._set_state(init_state)
@@ -515,6 +716,10 @@ class BotEngine:
 
                         # Sensory Closed-Loop: Quét toàn diện thực tế màn hình qua RegionScanner (<25ms)
                         sc1 = self.scanner.scan(frame_full, origin=off_full)
+                        if self.emulator_mode and not sc1["keep"].found:
+                            bk1 = self._detect_emulator_fish_card_keep(frame_full, origin=off_full)
+                            if bk1 is not None:
+                                sc1["keep"] = bk1
 
                         # 0. ƯU TIÊN TUYỆT ĐỐI: Túi đồ đầy -> Dừng bot ngay lập tức
                         is_bag_full, _ = self._is_genuine_bag_full(frame_full, off_full, sc1["bag_toast"], sc1["bag_speech"])
@@ -554,6 +759,7 @@ class BotEngine:
                             verify_res = self.cast_guard.verify_candidate(
                                 cand_center,
                                 cast_hit.score,
+                                origin=off_full,
                                 frame_wh=(frame_full.shape[1], frame_full.shape[0]),
                             )
                             if not verify_res.valid:
@@ -590,6 +796,10 @@ class BotEngine:
                                 time.sleep(0.06)
                                 f_post, o_post = self.capturer.capture(None)
                                 sc_post = self.scanner.scan(f_post, origin=o_post)
+                                if self.emulator_mode and not sc_post["keep"].found:
+                                    bkp = self._detect_emulator_fish_card_keep(f_post, origin=o_post)
+                                    if bkp is not None:
+                                        sc_post["keep"] = bkp
 
                                 # 0. Túi đồ đã đầy (game hiện thông báo ngay sau khi bấm F)
                                 is_post_full, _ = self._is_genuine_bag_full(f_post, o_post, sc_post["bag_toast"], sc_post["bag_speech"])
@@ -656,6 +866,13 @@ class BotEngine:
                             ts = datetime.now().strftime("%H%M%S")
                             stuck_path = os.path.join(stuck_dir, f"{ts}.jpg")
                             cv2.imwrite(stuck_path, frame_full)
+                            if getattr(self, "audit_logger", None) is not None:
+                                self.audit_logger.capture_snapshot(
+                                    "fishing",
+                                    frame_full,
+                                    reason="stage1_stuck_30s",
+                                    extra={"cast_score": round(float(sc1["cast"].score), 3)},
+                                )
                             self._log(f"⚠️ [KẸT >30s] Bot chưa có tiến triển trong 30s (Quăng={sc1['cast'].score:.2f})! Đã lưu ảnh hiện tại vào {stuck_path}")
 
                         if self.watchdog.stalled():
@@ -723,6 +940,7 @@ class BotEngine:
                     scan_count = 0
                     last_scan_t = None
                     max_scan_gap = 0.0  # watchdog: khoảng nghỉ dài nhất giữa 2 lần quét "!" (phải << 400ms)
+                    last_anomaly_check_time = start_wait_time
 
                     # Peak Candidate Memory: Ghi nhớ frame đạt điểm nghi ngờ cao nhất lúc '!' lóe lên
                     best_candidate_head: Optional[np.ndarray] = None
@@ -844,25 +1062,20 @@ class BotEngine:
 
                             # 2. Định vị nút Giật Cần trong vùng thao tác (chỉ tìm khi chưa định vị)
                             if reel_match is None:
-                                fh, fw = full_frame.shape[:2]
-                                rx, ry = int(fw * 0.65), int(fh * 0.55)
-                                action_roi = full_frame[ry:, rx:]
-                                action_offset = (full_offset[0] + rx, full_offset[1] + ry)
-                                cand = self.matcher.match(action_roi, btn_path, threshold=reel_floor,
-                                                          screen_offset=action_offset,
-                                                          multi_scale=False)
-                                if not cand.found:
-                                    sc_reel = self.scanner.scan(full_frame, origin=full_offset, names=["reel"])["reel"]
-                                    if sc_reel.found:
-                                        cand = MatchResult(found=True, confidence=sc_reel.score, x=sc_reel.x, y=sc_reel.y, w=sc_reel.w, h=sc_reel.h, template_name=sc_reel.template)
+                                cand = self._locate_reel_button(full_frame, full_offset, btn_path, reel_floor)
                                 if cand.found:
                                     self._log(f" -> Đã định vị nút Giật Cần tại ({cand.x}, {cand.y}) {cand.w}x{cand.h} (độ khớp {cand.confidence:.2f})")
                                     reel_match = cand
 
-                            # 3. Kiểm tra sự cố: Cần hỏng, Bảo quản sẵn, hoặc cần giật lên lại (< 25ms qua RegionScanner)
-                            if (now - start_wait_time) > 1.5:
+                            # 3. Kiểm tra sự cố: Cần hỏng, Bảo quản sẵn, hoặc cần giật lên lại (mỗi 1.2s để giữ vòng quét '!' mượt)
+                            if (now - start_wait_time) > 1.5 and (now - last_anomaly_check_time) >= 1.2:
+                                last_anomaly_check_time = now
                                 # ƯU TIÊN SỐ 1: Túi đầy, Bảng sửa cần hoặc Popup bảo quản đang mở
                                 sc2 = self.scanner.scan(full_frame, origin=full_offset, names=["bag_toast", "bag_speech", "repair_title", "repair_btn", "done_title", "ok", "keep", "cast"])
+                                if self.emulator_mode and not sc2["keep"].found:
+                                    bk2 = self._detect_emulator_fish_card_keep(full_frame, origin=full_offset)
+                                    if bk2 is not None:
+                                        sc2["keep"] = bk2
                                 is_bag2, _ = self._is_genuine_bag_full(full_frame, full_offset, sc2["bag_toast"], sc2["bag_speech"])
                                 if is_bag2:
                                     self._log("🛑 [TÚI ĐỒ ĐÃ ĐẦY] Game báo túi đã đầy! Dừng bot an toàn để bạn đi bán cá.")
@@ -1108,18 +1321,9 @@ class BotEngine:
                     if found_img2 and not self._stop_event.is_set():
                         # Thực hiện hành động: Click vào nút giật cần (đã định vị sẵn trong lúc chờ -> phản xạ tức thì)
                         target_match = reel_match
-                        if target_match is None and btn_path:
-                            # Fallback: tìm trong vùng thao tác góc dưới bên phải (chỉ single-scale)
+                        if target_match is None and (btn_path or self.emulator_mode):
                             full_frame, full_offset = self.capturer.capture(None)
-                            fh, fw = full_frame.shape[:2]
-                            rx, ry = int(fw * 0.65), int(fh * 0.55)
-                            target_match = self.matcher.match(
-                                full_frame[ry:, rx:],
-                                btn_path,
-                                threshold=reel_floor,
-                                screen_offset=(full_offset[0] + rx, full_offset[1] + ry),
-                                multi_scale=False
-                            )
+                            target_match = self._locate_reel_button(full_frame, full_offset, btn_path, reel_floor)
 
                         # Khi đã thấy '!', PC dùng phím F (DirectInput), Giả lập LDPlayer click thẳng vào nút Giật Cần
                         self.watchdog.note_progress("reel")
@@ -1130,8 +1334,7 @@ class BotEngine:
                                 if sr.found:
                                     target_match = MatchResult(found=True, confidence=sr.score, x=sr.x, y=sr.y, w=sr.w, h=sr.h, template_name=sr.template)
                             if target_match is not None and target_match.found:
-                                rx = target_match.x + target_match.w // 2 + random.randint(-6, 6)
-                                ry = target_match.y + target_match.h // 2 + random.randint(-6, 6)
+                                rx, ry = self._emulator_box_click_point(target_match.x, target_match.y, target_match.w, target_match.h, margin=12)
                                 self._log(f" -> [GIẢ LẬP] KÍCH HOẠT: Click nút Giật Cần tại ({rx}, {ry})!")
                                 self.input_sim.click(rx, ry, hold_min_ms=30, hold_max_ms=60)
                             else:
@@ -1187,6 +1390,10 @@ class BotEngine:
 
                         # Closed-Loop Perception: Quét đồng thời toàn bộ mục tiêu qua RegionScanner (<25ms)
                         sc3 = self.scanner.scan(frame3, origin=offset3)
+                        if self.emulator_mode and not sc3["keep"].found:
+                            bk3 = self._detect_emulator_fish_card_keep(frame3, origin=offset3)
+                            if bk3 is not None:
+                                sc3["keep"] = bk3
 
                         # 1. ƯU TIÊN SỐ 1: Nút Bảo Quản (bắt được cá bình thường)
                         if sc3["keep"].found:
@@ -1194,9 +1401,8 @@ class BotEngine:
                             self._log(f" -> Đã thấy popup Bảo Quản ({sc3['keep'].template}, độ khớp {sc3['keep'].score:.2f}).")
                             if self.control_mode == "emulator_click":
                                 kh = sc3["keep"]
-                                kx = kh.x + int(kh.w * 0.65)
-                                ky = kh.y + int(kh.h * 0.50)
-                                self._log(f" -> [GIẢ LẬP] Click vùng lõi an toàn nút Bảo Quản tại ({kx}, {ky}) (né Khoe/Bán)...")
+                                kx, ky = self._emulator_keep_click_point(kh)
+                                self._log(f" -> [GIẢ LẬP] Click ngẫu nhiên trong lõi an toàn nút Bảo Quản tại ({kx}, {ky}) (né Khoe/Bán)...")
                                 self.input_sim.click(kx, ky, hold_min_ms=hold_min, hold_max_ms=hold_max)
                             else:
                                 self._log(" -> [AN TOÀN TUYỆT ĐỐI] Gửi phím SPACE để nhận cá (triệt tiêu 100% rủi ro click nhầm Khoe hoặc Bán)...")
@@ -1219,8 +1425,7 @@ class BotEngine:
                             self.watchdog.note_progress("card_open")
                             self._log(f"🎁 [GÓI THẺ CÂU ĐƯỢC] Phát hiện túi thẻ ({sc3['card_open'].template}, khớp {sc3['card_open'].score:.2f})!")
                             self._log(" -> Click nút 'MỞ' để bắt đầu mở các thẻ...")
-                            mo_x = sc3["card_open"].x + sc3["card_open"].w // 2
-                            mo_y = sc3["card_open"].y + sc3["card_open"].h // 2
+                            mo_x, mo_y = self._emulator_box_click_point(sc3["card_open"].x, sc3["card_open"].y, sc3["card_open"].w, sc3["card_open"].h, margin=6)
                             self.input_sim.click(mo_x, mo_y)
                             time.sleep(0.5)
 
@@ -1242,8 +1447,16 @@ class BotEngine:
 
                                 # Nếu tới màn hình KẾT QUẢ (có nút OK hoặc tiêu đề KẾT QUẢ):
                                 if sc_card["card_ok"].found or sc_card["card_title"].found:
-                                    self._log("✨ [HOÀN TẤT MỞ THẺ] Đã mở hết thẻ! Màn hình KẾT QUẢ xuất hiện -> Bấm SPACE để đóng...")
-                                    self.input_sim.press_key("space")
+                                    self._log("✨ [HOÀN TẤT MỞ THẺ] Đã mở hết thẻ! Màn hình KẾT QUẢ xuất hiện -> Đóng kết quả...")
+                                    if self.control_mode == "emulator_click":
+                                        if sc_card["card_ok"].found:
+                                            cok = sc_card["card_ok"]
+                                            cx, cy = self._emulator_box_click_point(cok.x, cok.y, cok.w, cok.h, margin=6)
+                                        else:
+                                            cx, cy = self._emulator_box_click_point(o_card[0] + int(f_card.shape[1] * 0.40), o_card[1] + int(f_card.shape[0] * 0.46), int(f_card.shape[1] * 0.20), int(f_card.shape[0] * 0.16), margin=6)
+                                        self.input_sim.click(cx, cy)
+                                    else:
+                                        self.input_sim.press_key("space")
                                     time.sleep(0.6)
                                     break
 
@@ -1251,8 +1464,12 @@ class BotEngine:
                                 if sc_card["card_prompt"].found:
                                     now_card = time.time()
                                     if now_card - last_space_press >= 0.4:
-                                        self._log("🃏 Phát hiện prompt 'Xin hãy nhấn nút [Space]' -> Bấm SPACE để mở thẻ tiếp theo...")
-                                        self.input_sim.press_key("space")
+                                        self._log("🃏 Phát hiện prompt mở thẻ -> Mở thẻ tiếp theo...")
+                                        if self.control_mode == "emulator_click":
+                                            cx, cy = self._emulator_box_click_point(o_card[0] + int(f_card.shape[1] * 0.40), o_card[1] + int(f_card.shape[0] * 0.46), int(f_card.shape[1] * 0.20), int(f_card.shape[0] * 0.16), margin=6)
+                                            self.input_sim.click(cx, cy)
+                                        else:
+                                            self.input_sim.press_key("space")
                                         last_space_press = now_card
                                         time.sleep(0.35)
                                         continue
@@ -1266,14 +1483,26 @@ class BotEngine:
 
                         # Nếu màn hình đang ở giữa chừng hoạt cảnh mở thẻ (prompt Space):
                         if sc3["card_prompt"].found:
-                            self._log("🃏 [GÓI THẺ ĐANG MỞ] Đang ở màn hình lật thẻ -> Bấm SPACE...")
-                            self.input_sim.press_key("space")
+                            self._log("🃏 [GÓI THẺ ĐANG MỞ] Đang ở màn hình lật thẻ -> Lật thẻ...")
+                            if self.control_mode == "emulator_click":
+                                cx, cy = self._emulator_box_click_point(offset3[0] + int(frame3.shape[1] * 0.40), offset3[1] + int(frame3.shape[0] * 0.46), int(frame3.shape[1] * 0.20), int(frame3.shape[0] * 0.16), margin=6)
+                                self.input_sim.click(cx, cy)
+                            else:
+                                self.input_sim.press_key("space")
                             time.sleep(0.4)
 
                         # Nếu màn hình đang ở KẾT QUẢ mở thẻ:
                         if sc3["card_ok"].found or sc3["card_title"].found:
-                            self._log("✨ [KẾT QUẢ GÓI THẺ] Màn hình KẾT QUẢ đang mở -> Bấm SPACE để quay lại câu cá...")
-                            self.input_sim.press_key("space")
+                            self._log("✨ [KẾT QUẢ GÓI THẺ] Màn hình KẾT QUẢ đang mở -> Quay lại câu cá...")
+                            if self.control_mode == "emulator_click":
+                                if sc3["card_ok"].found:
+                                    cok3 = sc3["card_ok"]
+                                    cx, cy = self._emulator_box_click_point(cok3.x, cok3.y, cok3.w, cok3.h, margin=6)
+                                else:
+                                    cx, cy = self._emulator_box_click_point(offset3[0] + int(frame3.shape[1] * 0.40), offset3[1] + int(frame3.shape[0] * 0.46), int(frame3.shape[1] * 0.20), int(frame3.shape[0] * 0.16), margin=6)
+                                self.input_sim.click(cx, cy)
+                            else:
+                                self.input_sim.press_key("space")
                             time.sleep(0.6)
                             self._set_state(BotState.STAGE_1)
                             break
@@ -1429,11 +1658,9 @@ class BotEngine:
                                 self.input_sim.focus_game_window()
                                 if self.control_mode == "emulator_click":
                                     if sc_ok_hits["ok"].found:
-                                        okx = sc_ok_hits["ok"].x + sc_ok_hits["ok"].w // 2
-                                        oky = sc_ok_hits["ok"].y + sc_ok_hits["ok"].h // 2
+                                        okx, oky = self._emulator_box_click_point(sc_ok_hits["ok"].x, sc_ok_hits["ok"].y, sc_ok_hits["ok"].w, sc_ok_hits["ok"].h, margin=6)
                                     elif btn_ok_match is not None and btn_ok_match.found:
-                                        okx = btn_ok_match.x + btn_ok_match.w // 2
-                                        oky = btn_ok_match.y + btn_ok_match.h // 2
+                                        okx, oky = self._emulator_box_click_point(btn_ok_match.x, btn_ok_match.y, btn_ok_match.w, btn_ok_match.h, margin=6)
                                     else:
                                         okx, oky = None, None
                                     if okx is not None:
@@ -1459,6 +1686,11 @@ class BotEngine:
         except Exception as e:
             import traceback
             tb = traceback.format_exc()
+            if getattr(self, "audit_logger", None) is not None:
+                try:
+                    self.audit_logger.log_exception("fishing", "Unhandled exception in BotEngine._run_loop", e)
+                except Exception:
+                    pass
             self._log(f"🚨 [SỰ CỐ ĐỘT NGỘT] Luồng bot gặp lỗi nghiêm trọng: {e}\n{tb}")
             if hasattr(self, "on_error") and callable(self.on_error):
                 try:
@@ -1468,3 +1700,8 @@ class BotEngine:
         finally:
             self._set_state(BotState.STOPPED)
             self._log("Bot loop đã kết thúc an toàn.")
+            if getattr(self, "audit_logger", None) is not None:
+                try:
+                    self.audit_logger.end_session("fishing", summary_meta=dict(self.stats))
+                except Exception:
+                    pass

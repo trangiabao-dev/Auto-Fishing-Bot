@@ -12,6 +12,7 @@ dist/
 diagnostics/
 telemetry/
 corpus/
+logs/
 *.log
 *.tmp
 temp/

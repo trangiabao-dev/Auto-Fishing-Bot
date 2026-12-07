@@ -87,6 +87,7 @@ class FarmEngine:
         # Session-scoped harvest click coordinate (fixed per harvest entry to eliminate jitter)
         self._fixed_harvest_point: Optional[Tuple[int, int]] = None
         self._detected_ui_scale: Optional[float] = None
+        self.audit_logger: Optional[Any] = None
 
     def _log(self, msg: str) -> None:
         if self.log_callback:
@@ -95,7 +96,24 @@ class FarmEngine:
             print(f"[FarmEngine] {msg}")
 
     def _set_state(self, new_state: FarmState) -> None:
+        prev_state = self.state
         self.state = new_state
+        if getattr(self, "audit_logger", None) is not None:
+            try:
+                self.audit_logger.set_context(
+                    "farm",
+                    state=new_state.name,
+                    round_num=self.stats.get("harvested_count", 0),
+                )
+                if prev_state != new_state:
+                    self.audit_logger.log(
+                        "farm",
+                        f"State transition {prev_state.name} -> {new_state.name}",
+                        level="INFO",
+                        extra={"fruit": self.stats.get("current_fruit", "")},
+                    )
+            except Exception:
+                pass
         if self.state_callback:
             self.state_callback(new_state)
 
@@ -445,7 +463,70 @@ class FarmEngine:
             time.sleep(0.4)
         return False
 
-    def step_setup_filter(self, frame: np.ndarray, fruit_name: str) -> bool:
+    def _sync_dot_bien_checkbox(self, frame: np.ndarray, exclude_mutation: bool) -> Tuple[bool, bool]:
+        """Synchronizes 'Ngoại trừ trái đột biến' (B4) to the desired boolean state.
+
+        Returns (found_b4, clicked_b4).
+        """
+        chk = self.find_dot_bien(frame)
+        if not chk:
+            return False, False
+        fx, fy, fw, fh = chk
+        box_w = min(fw, max(20, int(fh * 1.1)))
+        roi_chk = frame[fy : fy + fh, fx : fx + box_w]
+        is_checked = self.has_blue_checkbox(roi_chk)
+
+        if exclude_mutation:
+            if is_checked:
+                self._log("🛡️ [BỘ LỌC B4] 'Ngoại trừ trái đột biến' đã được tích sẵn [✓]! Giữ nguyên, không bấm hủy.")
+                return True, False
+            self._log("🛡️ [BỘ LỌC B4] Đã chọn 'Ngoại trừ trái đột biến' [✓] để bảo vệ quả đặc biệt!")
+            self.click_rect((fx, fy, box_w, fh))
+            time.sleep(0.3)
+            return True, True
+
+        if is_checked:
+            self._log("⚡ [BỘ LỌC B4] Hủy tích 'Ngoại trừ trái đột biến' [ ] để thu luôn cả trái đột biến!")
+            self.click_rect((fx, fy, box_w, fh))
+            time.sleep(0.3)
+            return True, True
+
+        self._log("⚡ [BỘ LỌC B4] 'Ngoại trừ trái đột biến' đang tắt [ ] -> Thu cả trái đột biến!")
+        return True, False
+
+    def _deselect_other_fruits(self, f_cur: np.ndarray, keep_names: List[str]) -> np.ndarray:
+        """Unchecks any configured fruits currently ticked [✓] that are not in `keep_names`."""
+        if isinstance(self.cfg_mgr.rules, dict):
+            configured_fruits = list(self.cfg_mgr.rules.keys())
+        elif isinstance(self.cfg_mgr.rules, list):
+            configured_fruits = [r.name for r in self.cfg_mgr.rules]
+        else:
+            configured_fruits = []
+
+        keep_set = set(keep_names)
+        for other_name in configured_fruits:
+            if other_name in keep_set:
+                continue
+            other_key = self._get_fruit_template_key(other_name)
+            if not other_key:
+                continue
+            other_item = self.find_template(f_cur, other_key, threshold=0.55)
+            if not other_item:
+                continue
+            ofx, ofy, ofw, ofh = other_item
+            card_w = max(int(ofh * 3.5), int(ofw * 1.4))
+            x_chk_start = int(card_w * 0.70)
+            roi_other_chk = f_cur[ofy : ofy + ofh, ofx + x_chk_start : ofx + card_w]
+            if self.has_blue_checkbox(roi_other_chk):
+                self._log(f"🌾 [BỘ LỌC] Hủy tích quả cũ '{other_name}' để chỉ giữ {', '.join(keep_names)}...")
+                ocx = random.randint(ofx + int(card_w * 0.20), ofx + int(card_w * 0.75))
+                ocy = random.randint(ofy + int(ofh * 0.20), ofy + int(ofh * 0.80))
+                self.input_sim.click(ocx, ocy)
+                time.sleep(0.3)
+                f_cur, _ = self.capturer.capture(None)
+        return f_cur
+
+    def step_setup_filter(self, frame: np.ndarray, fruit_name: str, exclude_mutation: bool = True) -> bool:
         """Applies filter for a single fruit (Category A) with deselection of other configured fruits across all screen resolutions."""
         in_modal = self.is_filter_modal_open(frame)
         if not in_modal:
@@ -459,18 +540,9 @@ class FarmEngine:
         else:
             f_cur = frame
 
-        # BƯỚC B4: Xử lý checkbox "Ngoại trừ trái đột biến" TRƯỚC TIÊN (khi modal vừa mở)
-        chk = self.find_dot_bien(f_cur)
-        if chk:
-            fx, fy, fw, fh = chk
-            box_w = min(fw, max(20, int(fh * 0.75)))
-            roi_chk = f_cur[fy:fy+fh, fx:fx+box_w]
-            if self.has_blue_checkbox(roi_chk):
-                self._log("🛡️ [BỘ LỌC B4] 'Ngoại trừ trái đột biến' đã được tích sẵn [✓]! Giữ nguyên, không bấm hủy.")
-            else:
-                self._log("🛡️ [BỘ LỌC B4] Đã chọn 'Ngoại trừ trái đột biến' để bảo vệ quả đặc biệt!")
-                self.click_rect((fx, fy, box_w, fh))
-                time.sleep(0.3)
+        # BƯỚC B4: Đồng bộ checkbox "Ngoại trừ trái đột biến" TRƯỚC TIÊN (khi modal vừa mở)
+        found_chk, _ = self._sync_dot_bien_checkbox(f_cur, exclude_mutation)
+        if found_chk:
             f_cur, _ = self.capturer.capture(None)
 
         # BƯỚC B5: Mở mục "Nông sản" để hiển thị danh sách cây trái
@@ -482,46 +554,13 @@ class FarmEngine:
             f_cur, _ = self.capturer.capture(None)
 
         # Defensive retry: Nếu chk_dot_bien chưa thấy ở frame 1 mà xuất hiện sau khi mở tab
-        if not chk:
-            chk_retry = self.find_dot_bien(f_cur)
-            if chk_retry:
-                fx, fy, fw, fh = chk_retry
-                box_w = min(fw, max(20, int(fh * 0.75)))
-                roi_chk = f_cur[fy:fy+fh, fx:fx+box_w]
-                if self.has_blue_checkbox(roi_chk):
-                    self._log("🛡️ [BỘ LỌC B4] 'Ngoại trừ trái đột biến' đã được tích sẵn [✓]! Giữ nguyên, không bấm hủy.")
-                else:
-                    self._log("🛡️ [BỘ LỌC B4] Đã chọn 'Ngoại trừ trái đột biến' để bảo vệ quả đặc biệt!")
-                    self.click_rect((fx, fy, box_w, fh))
-                    time.sleep(0.3)
+        if not found_chk:
+            found_retry, _ = self._sync_dot_bien_checkbox(f_cur, exclude_mutation)
+            if found_retry:
                 f_cur, _ = self.capturer.capture(None)
 
         # DESELECTION: Uncheck any other fruits that might be checked from previous rounds
-        if isinstance(self.cfg_mgr.rules, dict):
-            configured_fruits = list(self.cfg_mgr.rules.keys())
-        elif isinstance(self.cfg_mgr.rules, list):
-            configured_fruits = [r.name for r in self.cfg_mgr.rules]
-        else:
-            configured_fruits = []
-
-        for other_name in configured_fruits:
-            if other_name == fruit_name:
-                continue
-            other_key = self._get_fruit_template_key(other_name)
-            if other_key:
-                other_item = self.find_template(f_cur, other_key, threshold=0.55)
-                if other_item:
-                    ofx, ofy, ofw, ofh = other_item
-                    card_w = max(int(ofh * 3.5), int(ofw * 1.4))
-                    x_chk_start = int(card_w * 0.70)
-                    roi_other_chk = f_cur[ofy:ofy+ofh, ofx + x_chk_start : ofx + card_w]
-                    if self.has_blue_checkbox(roi_other_chk):
-                        self._log(f"🌾 [BỘ LỌC] Hủy tích quả cũ '{other_name}' để chỉ giữ '{fruit_name}'...")
-                        ocx = random.randint(ofx + int(card_w * 0.20), ofx + int(card_w * 0.75))
-                        ocy = random.randint(ofy + int(ofh * 0.20), ofy + int(ofh * 0.80))
-                        self.input_sim.click(ocx, ocy)
-                        time.sleep(0.3)
-                        f_cur, _ = self.capturer.capture(None)
+        f_cur = self._deselect_other_fruits(f_cur, [fruit_name])
 
         fruit_key = self._get_fruit_template_key(fruit_name)
         if fruit_key:
@@ -544,18 +583,11 @@ class FarmEngine:
         else:
             self._log(f"⚠️ [BỘ LỌC B6] Chưa có template icon cho quả '{fruit_name}'!")
 
-        # Final check: make sure chk_dot_bien is selected if it was only revealed after tab click
+        # Final check: make sure chk_dot_bien matches desired exclude_mutation state
         f_final, _ = self.capturer.capture(None)
-        chk_after = self.find_dot_bien(f_final)
-        if chk_after:
-            fx, fy, fw, fh = chk_after
-            box_w = min(fw, max(20, int(fh * 1.1)))
-            roi_chk = f_final[fy:fy+fh, fx:fx+box_w]
-            if not self.has_blue_checkbox(roi_chk):
-                self._log("🛡️ [BỘ LỌC] Đã chọn 'Ngoại trừ trái đột biến' để bảo vệ quả đặc biệt!")
-                self.click_rect((fx, fy, box_w, fh))
-                time.sleep(0.3)
-                f_final, _ = self.capturer.capture(None)
+        _, clicked_after = self._sync_dot_bien_checkbox(f_final, exclude_mutation)
+        if clicked_after:
+            f_final, _ = self.capturer.capture(None)
 
         fh_fin, fw_fin = f_final.shape[:2]
         roi_apply = (int(fw_fin * 0.25), int(fh_fin * 0.60), int(fw_fin * 0.50), int(fh_fin * 0.38))
@@ -571,8 +603,10 @@ class FarmEngine:
         time.sleep(0.30)
         return True
 
-    def step_setup_multi_filter(self, frame: np.ndarray, fruit_names: List[str]) -> bool:
-        """Applies filter for multiple Category B fruits at once with idempotent check across all screen resolutions."""
+    def step_setup_multi_filter(
+        self, frame: np.ndarray, fruit_names: List[str], exclude_mutation: bool = True
+    ) -> bool:
+        """Applies filter for multiple Category B fruits at once with deselection & idempotent B4 sync."""
         in_modal = self.is_filter_modal_open(frame)
         if not in_modal:
             loc_btn = self.find_filter_button(frame)
@@ -585,18 +619,9 @@ class FarmEngine:
         else:
             f_cur = frame
 
-        # BƯỚC B4: Xử lý checkbox "Ngoại trừ trái đột biến" TRƯỚC TIÊN (khi modal vừa mở)
-        chk = self.find_dot_bien(f_cur)
-        if chk:
-            fx, fy, fw, fh = chk
-            box_w = min(fw, max(20, int(fh * 0.75)))
-            roi_chk = f_cur[fy:fy+fh, fx:fx+box_w]
-            if self.has_blue_checkbox(roi_chk):
-                self._log("🛡️ [BỘ LỌC B4] 'Ngoại trừ trái đột biến' đã được tích sẵn [✓]! Giữ nguyên, không bấm hủy.")
-            else:
-                self._log("🛡️ [BỘ LỌC B4] Đã chọn 'Ngoại trừ trái đột biến' để bảo vệ quả đặc biệt!")
-                self.click_rect((fx, fy, box_w, fh))
-                time.sleep(0.3)
+        # BƯỚC B4: Đồng bộ checkbox "Ngoại trừ trái đột biến" TRƯỚC TIÊN (khi modal vừa mở)
+        found_chk, _ = self._sync_dot_bien_checkbox(f_cur, exclude_mutation)
+        if found_chk:
             f_cur, _ = self.capturer.capture(None)
 
         # BƯỚC B5: Mở mục "Nông sản" để hiển thị danh sách cây trái
@@ -608,19 +633,13 @@ class FarmEngine:
             f_cur, _ = self.capturer.capture(None)
 
         # Defensive retry: Nếu chk_dot_bien chưa thấy ở frame 1 mà xuất hiện sau khi mở tab
-        if not chk:
-            chk_retry = self.find_dot_bien(f_cur)
-            if chk_retry:
-                fx, fy, fw, fh = chk_retry
-                box_w = min(fw, max(20, int(fh * 0.75)))
-                roi_chk = f_cur[fy:fy+fh, fx:fx+box_w]
-                if self.has_blue_checkbox(roi_chk):
-                    self._log("🛡️ [BỘ LỌC B4] 'Ngoại trừ trái đột biến' đã được tích sẵn [✓]! Giữ nguyên, không bấm hủy.")
-                else:
-                    self._log("🛡️ [BỘ LỌC B4] Đã chọn 'Ngoại trừ trái đột biến' để bảo vệ quả đặc biệt!")
-                    self.click_rect((fx, fy, box_w, fh))
-                    time.sleep(0.3)
+        if not found_chk:
+            found_retry, _ = self._sync_dot_bien_checkbox(f_cur, exclude_mutation)
+            if found_retry:
                 f_cur, _ = self.capturer.capture(None)
+
+        # DESELECTION: Hủy tích các quả thuộc lượt/pha trước không nằm trong danh sách hiện tại
+        f_cur = self._deselect_other_fruits(f_cur, fruit_names)
 
         for name in fruit_names:
             fruit_key = self._get_fruit_template_key(name)
@@ -646,6 +665,10 @@ class FarmEngine:
                 self._log(f"⚠️ [BỘ LỌC B6] Chưa có template icon cho quả '{name}'!")
 
         f_apply, _ = self.capturer.capture(None)
+        _, clicked_after = self._sync_dot_bien_checkbox(f_apply, exclude_mutation)
+        if clicked_after:
+            f_apply, _ = self.capturer.capture(None)
+
         fh_fin, fw_fin = f_apply.shape[:2]
         roi_apply = (int(fw_fin * 0.30), int(fh_fin * 0.65), int(fw_fin * 0.40), int(fh_fin * 0.32))
         btn_apply = self.find_template(f_apply, "btn_cai_dat_loc", threshold=0.52, roi=roi_apply)
@@ -2110,7 +2133,7 @@ class FarmEngine:
         self._set_state(FarmState.HARVESTING)
         self._log("▶ [NÔNG TRẠI] Tiếp tục chạy.")
 
-    def _harvest_single_fruit(self, fruit_name: str, max_kg: float) -> None:
+    def _harvest_single_fruit(self, fruit_name: str, max_kg: float, exclude_mutation: bool = True) -> None:
         """
         Vision-driven harvest loop for Category A (< max_kg):
         Fully state-aware and idempotent:
@@ -2219,7 +2242,7 @@ class FarmEngine:
                 in_filter_modal = self.is_filter_modal_open(frame)
                 if in_filter_modal:
                     self._set_state(FarmState.APPLYING_FILTER)
-                    if self.step_setup_filter(frame, fruit_name):
+                    if self.step_setup_filter(frame, fruit_name, exclude_mutation=exclude_mutation):
                         filter_done = True
                     time.sleep(0.5)
                     continue
@@ -2371,6 +2394,8 @@ class FarmEngine:
                 if step1_start_time is None:
                     step1_start_time = now
                 elif now - step1_start_time > getattr(self, "step1_timeout_s", 25.0):
+                    if getattr(self, "audit_logger", None) is not None:
+                        self.audit_logger.capture_snapshot("farm", frame, reason="step1_hud_timeout", extra={"fruit": fruit_name})
                     self._log("❌ [QUÁ THỜI GIAN] Sau 20s không tìm thấy nút 'Bán' hoặc ông Oliver trên màn hình!")
                     self._log("💡 [HƯỚNG DẪN KHẮC PHỤC] Hãy kiểm tra: 1) Game có đang mở ở màn hình chính hay không. 2) Đảm bảo độ phân giải 1080p và không bị che khuất. 3) Đảm bảo ngôn ngữ game là Tiếng Việt.")
                     self.stop()
@@ -2384,10 +2409,12 @@ class FarmEngine:
                 continue
 
             except Exception as e:
+                if getattr(self, "audit_logger", None) is not None:
+                    self.audit_logger.log_exception("farm", f"Unhandled exception harvesting '{fruit_name}'", e)
                 self._log(f"⚠️ [LỖI NGOẠI LỆ] {e}")
                 time.sleep(1.0)
 
-    def _harvest_multi_fruits_fast(self, fruit_names: List[str]) -> None:
+    def _harvest_multi_fruits_fast(self, fruit_names: List[str], exclude_mutation: bool = True) -> None:
         """
         Vision-driven harvest loop for Category B (multi fruits, no OCR):
         Fully state-aware and idempotent across all configured fruits.
@@ -2454,7 +2481,7 @@ class FarmEngine:
                             garden_has_more = False
                         else:
                             cards = self.digit_reader.scan_cards(frame)
-                            visible_eligible = [c for c in cards if 0.0 < getattr(c, "weight", 0.0) < max_kg and not getattr(c, "is_clipped", False)]
+                            visible_eligible = [c for c in cards if not getattr(c, "is_clipped", False)]
                             _, bottom_ratio, is_at_bottom = self.get_scrollbar_info(frame)
                             if not visible_eligible and (is_at_bottom or bottom_ratio >= 0.95):
                                 garden_has_more = False
@@ -2464,7 +2491,7 @@ class FarmEngine:
                     if sold:
                         self._bag_is_full = False
                         if not garden_has_more:
-                            self._log(f"🏁 [ĐÃ HẾT QUẢ THU] Trước khi xả túi, vườn đã hết sạch quả < {max_kg:.2f}kg! Hoàn tất loại quả '{fruit_name}'.")
+                            self._log(f"🏁 [ĐÃ HẾT QUẢ THU] Trước khi xả túi, vườn đã hết sạch nhóm quả '{', '.join(fruit_names)}'! Hoàn tất.")
                             break
                         self._log(f"🔄 [QUAY LẠI VƯỜN] Đã xả trống túi đồ và vườn vẫn còn quả! Mở lại bảng thu hoạch để tiếp tục thu...")
                         filter_done = False  # Reset filter to re-apply
@@ -2480,7 +2507,7 @@ class FarmEngine:
                 in_filter_modal = self.is_filter_modal_open(frame)
                 if in_filter_modal:
                     self._set_state(FarmState.APPLYING_FILTER)
-                    if self.step_setup_multi_filter(frame, fruit_names):
+                    if self.step_setup_multi_filter(frame, fruit_names, exclude_mutation=exclude_mutation):
                         filter_done = True
                     time.sleep(0.5)
                     continue
@@ -2599,6 +2626,8 @@ class FarmEngine:
                 if step1_start_time is None:
                     step1_start_time = now
                 elif now - step1_start_time > getattr(self, "step1_timeout_s", 25.0):
+                    if getattr(self, "audit_logger", None) is not None:
+                        self.audit_logger.capture_snapshot("farm", frame, reason="step1_multi_hud_timeout", extra={"fruits": fruit_names})
                     self._log("❌ [QUÁ THỜI GIAN] Sau 20s không tìm thấy nút 'Bán' hoặc ông Oliver trên màn hình!")
                     self._log("💡 [HƯỚNG DẪN KHẮC PHỤC] Hãy kiểm tra: 1) Game có đang mở ở màn hình chính hay không. 2) Đảm bảo độ phân giải 1080p và không bị che khuất. 3) Đảm bảo ngôn ngữ game là Tiếng Việt.")
                     self.stop()
@@ -2612,68 +2641,106 @@ class FarmEngine:
                 continue
 
             except Exception as e:
+                if getattr(self, "audit_logger", None) is not None:
+                    self.audit_logger.log_exception("farm", "Unhandled exception in multi-fruit harvest", e)
                 self._log(f"⚠️ [LỖI NGOẠI LỆ] {e}")
                 time.sleep(1.0)
 
     def _run_loop(self) -> None:
         enabled_rules = self.cfg_mgr.get_enabled_rules()
         cat_a = [r for r in enabled_rules if r.max_kg > 0.0]
-        cat_b = [r for r in enabled_rules if r.max_kg <= 0.0]
+        cat_b_exclude = [r for r in enabled_rules if r.max_kg <= 0.0 and r.exclude_mutation]
+        cat_b_include = [r for r in enabled_rules if r.max_kg <= 0.0 and not r.exclude_mutation]
 
-        self._log(f"📋 [KẾ HOẠCH] {len(cat_a)} loại quả có cài kg (Nhóm 1), {len(cat_b)} loại quả thu tự do (Nhóm 2).")
+        if getattr(self, "audit_logger", None) is not None:
+            try:
+                self.audit_logger.start_session(
+                    "farm",
+                    header_meta={
+                        "auto_sell": self.cfg_mgr.auto_sell,
+                        "rules": [
+                            {"name": r.name, "max_kg": r.max_kg, "exclude_mutation": r.exclude_mutation}
+                            for r in enabled_rules
+                        ],
+                    },
+                )
+            except Exception:
+                pass
 
-        # 1. Phase 1: Category A (Tuần tự từng loại quả, tự động chuyển tiếp)
-        for idx, rule in enumerate(cat_a):
-            if self._stop_event:
-                break
-            self.stats["current_fruit"] = rule.name
-            self.stats["max_kg"] = rule.max_kg
-            self._log(f"👉 [NHÓM 1 - {idx+1}/{len(cat_a)}] Bắt đầu thu hoạch '{rule.name}' (< {rule.max_kg:.2f} kg)...")
-            
-            harvested_before = self.stats["harvested_count"]
-            self._harvest_single_fruit(rule.name, rule.max_kg)
-            harvested_in_round = self.stats["harvested_count"] - harvested_before
+        try:
+            self._log(
+                f"📋 [KẾ HOẠCH] {len(cat_a)} quả lọc kg (Nhóm 1), "
+                f"{len(cat_b_exclude)} quả thu hết [Trừ ĐB], "
+                f"{len(cat_b_include)} quả thu hết [Thu cả ĐB]."
+            )
 
-            if self._stop_event:
-                break
+            # 1. Phase 1: Category A (Tuần tự từng loại quả, áp dụng riêng cờ exclude_mutation từng quả)
+            for idx, rule in enumerate(cat_a):
+                if self._stop_event:
+                    break
+                self.stats["current_fruit"] = rule.name
+                self.stats["max_kg"] = rule.max_kg
+                mut_lbl = "🛡️ Trừ ĐB" if rule.exclude_mutation else "⚡ Thu cả ĐB"
+                self._log(f"👉 [NHÓM 1 - {idx+1}/{len(cat_a)}] Thu hoạch '{rule.name}' (< {rule.max_kg:.2f} kg | {mut_lbl})...")
 
-            # Tự động bán hoặc đóng bảng về màn hình chính trước Oliver để chuẩn bị cho quả tiếp theo
-            if self.cfg_mgr.auto_sell and harvested_in_round > 0:
-                self._log(f"💰 [BÁN TỰ ĐỘNG] Đã thu {harvested_in_round} quả '{rule.name}'. Tự động bán tại Oliver trước khi đổi quả...")
-                self.step_sell_cycle()
-            else:
-                self._log("🚪 [HOÀN TẤT QUẢ] Đóng bảng thu hoạch để trở về màn hình chính trước Oliver...")
-                self.close_harvest_window()
+                harvested_before = self.stats["harvested_count"]
+                if rule.exclude_mutation:
+                    self._harvest_single_fruit(rule.name, rule.max_kg)
+                else:
+                    self._harvest_single_fruit(rule.name, rule.max_kg, exclude_mutation=False)
+                harvested_in_round = self.stats["harvested_count"] - harvested_before
 
-            time.sleep(1.0)
+                if self._stop_event:
+                    break
 
-        # 2. Phase 2: Category B (Thu hoạch tự do không OCR)
-        if cat_b and not self._stop_event:
-            cat_b_names = [r.name for r in cat_b]
-            self.stats["current_fruit"] = "Nhóm Thu Tự Do"
-            self.stats["max_kg"] = 0.0
-            self._log(f"👉 [NHÓM 2] Bắt đầu thu hoạch tự do: {', '.join(cat_b_names)}...")
-            
-            harvested_before = self.stats["harvested_count"]
-            self._harvest_multi_fruits_fast(cat_b_names)
-            harvested_in_round = self.stats["harvested_count"] - harvested_before
-
-            if not self._stop_event:
                 if self.cfg_mgr.auto_sell and harvested_in_round > 0:
+                    self._log(f"💰 [BÁN TỰ ĐỘNG] Đã thu {harvested_in_round} quả '{rule.name}'. Tự động bán tại Oliver trước khi đổi quả...")
                     self.step_sell_cycle()
                 else:
+                    self._log("🚪 [HOÀN TẤT QUẢ] Đóng bảng thu hoạch để trở về màn hình chính trước Oliver...")
                     self.close_harvest_window()
 
-        # 3. Phase 3: Final Sell (Nếu còn sót nông sản trong túi)
-        if self.cfg_mgr.auto_sell and not self._stop_event and self.stats["harvested_count"] > 0:
-            f_check, _ = self.capturer.capture(None)
-            sellable_now = self.count_sellable_crops_in_shop(f_check)
-            if sellable_now > 0:
-                self._log("💰 [BÁN CUỐI CÙNG] Thực hiện đợt bán cuối cùng để làm sạch túi đồ...")
-                self.step_sell_cycle()
+                time.sleep(1.0)
 
-        if not self._stop_event:
-            self._set_state(FarmState.COMPLETED)
-            self._log(f"🎉 [HOÀN TẤT TOÀN BỘ] Thu hoạch: {self.stats['harvested_count']} quả | Bán: {self.stats['sell_cycles']} đợt.")
+            # 2. Phase 2: Category B (Tách 2 lượt nếu vừa có quả trừ đột biến vừa có quả thu luôn đột biến)
+            for sub_idx, (sub_rules, excl_mut) in enumerate(((cat_b_exclude, True), (cat_b_include, False))):
+                if not sub_rules or self._stop_event:
+                    continue
+                sub_names = [r.name for r in sub_rules]
+                mut_lbl = "🛡️ Trừ ĐB" if excl_mut else "⚡ Thu cả ĐB"
+                self.stats["current_fruit"] = f"Nhóm Thu Tự Do ({mut_lbl})"
+                self.stats["max_kg"] = 0.0
+                self._log(f"👉 [NHÓM 2.{sub_idx+1} · {mut_lbl}] Bắt đầu thu hoạch tự do: {', '.join(sub_names)}...")
 
-        self._set_state(FarmState.STOPPED)
+                harvested_before = self.stats["harvested_count"]
+                if excl_mut:
+                    self._harvest_multi_fruits_fast(sub_names)
+                else:
+                    self._harvest_multi_fruits_fast(sub_names, exclude_mutation=False)
+                harvested_in_round = self.stats["harvested_count"] - harvested_before
+
+                if not self._stop_event:
+                    if self.cfg_mgr.auto_sell and harvested_in_round > 0:
+                        self.step_sell_cycle()
+                    else:
+                        self.close_harvest_window()
+
+            # 3. Phase 3: Final Sell (Nếu còn sót nông sản trong túi)
+            if self.cfg_mgr.auto_sell and not self._stop_event and self.stats["harvested_count"] > 0:
+                f_check, _ = self.capturer.capture(None)
+                sellable_now = self.count_sellable_crops_in_shop(f_check)
+                if sellable_now > 0:
+                    self._log("💰 [BÁN CUỐI CÙNG] Thực hiện đợt bán cuối cùng để làm sạch túi đồ...")
+                    self.step_sell_cycle()
+
+            if not self._stop_event:
+                self._set_state(FarmState.COMPLETED)
+                self._log(f"🎉 [HOÀN TẤT TOÀN BỘ] Thu hoạch: {self.stats['harvested_count']} quả | Bán: {self.stats['sell_cycles']} đợt.")
+
+            self._set_state(FarmState.STOPPED)
+        finally:
+            if getattr(self, "audit_logger", None) is not None:
+                try:
+                    self.audit_logger.end_session("farm", summary_meta=dict(self.stats))
+                except Exception:
+                    pass

@@ -42,6 +42,8 @@ class CastButtonGuard:
 
     DEFAULT_CENTER_1080P: Tuple[int, int] = (1622, 747)
     DEFAULT_X_OFFSET_1080P: Tuple[int, int] = (-51, 132)  # dx, dy to [X] center
+    MOBILE_CENTER_1080P: Tuple[int, int] = (1539, 647)
+    MOBILE_X_OFFSET_1080P: Tuple[int, int] = (-77, 170)
 
     def __init__(
         self,
@@ -50,17 +52,30 @@ class CastButtonGuard:
         safe_radius: float = 25.0,
         keep_out_x_radius: float = 75.0,
         negative_tpl_path: Optional[str] = "assets/B1_QuangCan/veto/negative_btn_x.png",
+        emulator_mode: bool = False,
     ):
-        self._anchor = default_center
+        self._emulator_mode = bool(emulator_mode)
+        self._default_center = default_center
+        self._anchor = self.MOBILE_CENTER_1080P if (self._emulator_mode and default_center == self.DEFAULT_CENTER_1080P) else default_center
         self._max_drift = max_anchor_drift
         self._safe_radius = safe_radius
         self._keep_out_x_radius = keep_out_x_radius
+        self._last_x_offset: Tuple[int, int] = self.MOBILE_X_OFFSET_1080P if self._emulator_mode else self.DEFAULT_X_OFFSET_1080P
+        self._last_keep_out_x: float = keep_out_x_radius
         self._recent_clicks: List[Tuple[int, int]] = []
         self._calibrated: bool = False
 
         self._negative_tpl: Optional[np.ndarray] = None
         if negative_tpl_path and os.path.isfile(negative_tpl_path):
             self._negative_tpl = cv2.imread(negative_tpl_path, cv2.IMREAD_GRAYSCALE)
+
+    def set_emulator_mode(self, enabled: bool) -> None:
+        self._emulator_mode = bool(enabled)
+        self._calibrated = False
+        if self._default_center == self.DEFAULT_CENTER_1080P:
+            self._anchor = self.MOBILE_CENTER_1080P if self._emulator_mode else self.DEFAULT_CENTER_1080P
+        self._last_x_offset = self.MOBILE_X_OFFSET_1080P if self._emulator_mode else self.DEFAULT_X_OFFSET_1080P
+        self._last_keep_out_x = self._keep_out_x_radius
 
     @property
     def anchor(self) -> Tuple[int, int]:
@@ -78,8 +93,8 @@ class CastButtonGuard:
     def get_x_button_center(self) -> Tuple[int, int]:
         """Calculates expected [X] button center based on anchor."""
         return (
-            self._anchor[0] + self.DEFAULT_X_OFFSET_1080P[0],
-            self._anchor[1] + self.DEFAULT_X_OFFSET_1080P[1],
+            self._anchor[0] + self._last_x_offset[0],
+            self._anchor[1] + self._last_x_offset[1],
         )
 
     def verify_candidate(
@@ -93,28 +108,43 @@ class CastButtonGuard:
         """
         Verifies if a detected phao candidate is legitimate or an argmax drift towards [X].
         """
-        if not self._calibrated and frame_wh is not None and frame_wh != (1920, 1080):
+        base_center = self.MOBILE_CENTER_1080P if (self._emulator_mode and self._default_center == self.DEFAULT_CENTER_1080P) else self._default_center
+        base_x_off = self.MOBILE_X_OFFSET_1080P if self._emulator_mode else self.DEFAULT_X_OFFSET_1080P
+
+        if frame_wh is not None:
             sx = frame_wh[0] / 1920.0
             sy = frame_wh[1] / 1080.0
             scale_r = min(sx, sy)
+        else:
+            sx = sy = scale_r = 1.0
+
+        scaled_x_off = (int(round(base_x_off[0] * sx)), int(round(base_x_off[1] * sy)))
+        eff_keep_out_x = self._keep_out_x_radius * scale_r
+        eff_max_drift = (48.0 if self._emulator_mode else self._max_drift) * scale_r
+
+        if not self._calibrated:
             eff_anchor = (
-                int(round(self.DEFAULT_CENTER_1080P[0] * sx)),
-                int(round(self.DEFAULT_CENTER_1080P[1] * sy)),
+                origin[0] + int(round(base_center[0] * sx)),
+                origin[1] + int(round(base_center[1] * sy)),
             )
-            x_btn_center = (
-                eff_anchor[0] + int(round(self.DEFAULT_X_OFFSET_1080P[0] * sx)),
-                eff_anchor[1] + int(round(self.DEFAULT_X_OFFSET_1080P[1] * sy)),
-            )
-            eff_keep_out_x = self._keep_out_x_radius * scale_r
-            eff_max_drift = self._max_drift * scale_r
+            x_btn_center = (eff_anchor[0] + scaled_x_off[0], eff_anchor[1] + scaled_x_off[1])
+            self._last_x_offset = scaled_x_off
+            self._last_keep_out_x = eff_keep_out_x
         else:
             eff_anchor = self._anchor
             x_btn_center = self.get_x_button_center()
-            eff_keep_out_x = self._keep_out_x_radius
-            eff_max_drift = self._max_drift
+            eff_keep_out_x = self._last_keep_out_x
 
         dist = math.hypot(center[0] - eff_anchor[0], center[1] - eff_anchor[1])
         dist_to_x = math.hypot(center[0] - x_btn_center[0], center[1] - x_btn_center[1])
+
+        # Re-calibrate smoothly if the emulator window was moved/resized by the user
+        cal_thresh = 0.78 if self._emulator_mode else 0.80
+        if self._calibrated and dist > 80.0 and score >= cal_thresh and dist_to_x > eff_keep_out_x:
+            self._last_x_offset = scaled_x_off
+            self._last_keep_out_x = eff_keep_out_x
+            self.calibrate(center)
+            return CastVerificationResult(valid=True, score=score, center=center, dist_to_anchor=0.0)
 
         # 1. Proximity to [X] keep-out zone
         if dist_to_x <= eff_keep_out_x:
@@ -149,7 +179,7 @@ class CastButtonGuard:
                     pass
 
         # Candidate is clean and reliable: calibrate anchor if score is high
-        if score >= 0.80:
+        if score >= cal_thresh:
             self.calibrate(center)
 
         return CastVerificationResult(valid=True, score=score, center=center, dist_to_anchor=dist)
@@ -177,7 +207,7 @@ class CastButtonGuard:
             pt_y = int(round(c[1] + r * math.sin(theta)))
 
             dist_to_x = math.hypot(pt_x - x_btn_center[0], pt_y - x_btn_center[1])
-            if dist_to_x <= self._keep_out_x_radius:
+            if dist_to_x <= self._last_keep_out_x:
                 continue
 
             if not self._recent_clicks:

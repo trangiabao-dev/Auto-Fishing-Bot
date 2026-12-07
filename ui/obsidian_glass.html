@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto Fishing Bot - Play Together [Pro Edition]</title>
+  <style>
+    :root {
+      --bg: #0c0f18;
+      --surface: #101422;
+      --card: #131826;
+      --card-2: #161c2e;
+      --elevated: #1b2236;
+      --elevated-hover: #242d47;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(129, 140, 248, 0.34);
+      --text: #e2e8f0;
+      --text-sec: #94a3b8;
+      --muted: #64748b;
+      --indigo: #818cf8;
+      --indigo-bg: rgba(99, 102, 241, 0.22);
+      --emerald: #34d399;
+      --emerald-dim: rgba(16, 185, 129, 0.16);
+      --amber: #fbbf24;
+      --coral: #fb7185;
+      --rose-solid: #f43f5e;
+      --cyan: #38bdf8;
+      --purple: #c084fc;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 12px;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    button, select, input {
+      font-family: inherit;
+      color: inherit;
+      outline: none;
+    }
+
+    .app-shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      overflow: hidden;
+    }
+
+    /* Ambient top glow */
+    .ambient-glow {
+      position: absolute;
+      top: -64px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 290px;
+      height: 125px;
+      border-radius: 999px;
+      filter: blur(42px);
+      pointer-events: none;
+      z-index: 0;
+      background: rgba(244, 63, 94, 0.22);
+      transition: background 0.45s ease;
+      animation: floatGlow 3.2s ease-in-out infinite;
+    }
+
+    @keyframes floatGlow {
+      0%, 100% { opacity: 0.48; transform: translateX(-50%) scale(1); }
+      50% { opacity: 0.85; transform: translateX(-50%) scale(1.07); }
+    }
+
+    @keyframes pulseRing {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      70% { transform: scale(2.15); opacity: 0; }
+      100% { transform: scale(2.15); opacity: 0; }
+    }
+
+    @keyframes shimmer {
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(220%); }
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.84); opacity: 0.4; }
+      65% { transform: scale(1.08); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @keyframes slideFadeIn {
+      0% { transform: translateY(5px); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+
+    .pop-anim { animation: popIn 0.32s cubic-bezier(0.34, 1.56, 0.64, 1); }
+    .log-entry { animation: slideFadeIn 0.2s ease-out; }
+
+    /* Custom Dark Frameless Titlebar */
+    .titlebar {
+      position: relative;
+      z-index: 10;
+      height: 40px;
+      padding: 0 10px 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(16, 20, 34, 0.94);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      flex-shrink: 0;
+    }
+
+    .title-brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .brand-icon {
+      width: 21px;
+      height: 21px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #818cf8, #38bdf8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(56, 189, 248, 0.28);
+    }
+
+    .brand-name {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #f1f5f9;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-badge {
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 700;
+      background: rgba(99, 102, 241, 0.18);
+      color: #a5b4fc;
+      border: 1px solid rgba(129, 140, 248, 0.25);
+      flex-shrink: 0;
+    }
+
+    .title-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      width: 27px;
+      height: 27px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-sec);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+    }
+    .icon-btn:hover { background: rgba(255, 255, 255, 0.09); color: #f8fafc; }
+    .icon-btn:active { transform: scale(0.94); }
+    .icon-btn.active-pin {
+      background: rgba(99, 102, 241, 0.22);
+      color: #a5b4fc;
+      border-color: rgba(129, 140, 248, 0.35);
+    }
+    .icon-btn.active-opa {
+      background: rgba(251, 191, 36, 0.18);
+      color: #fcd34d;
+      border-color: rgba(251, 191, 36, 0.35);
+    }
+    .icon-btn.active-mini {
+      background: rgba(52, 211, 153, 0.18);
+      color: #6ee7b7;
+      border-color: rgba(52, 211, 153, 0.35);
+    }
+
+    .v-divider {
+      width: 1px;
+      height: 15px;
+      background: rgba(255, 255, 255, 0.1);
+      margin: 0 2px;
+    }
+
+    .win-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-sec);
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .win-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+    .win-btn.close:hover { background: rgba(244, 63, 94, 0.85); color: #fff; }
+
+    /* Main Content Container */
+    .main-body {
+      position: relative;
+      z-index: 5;
+      flex: 1;
+      min-height: 0;
+      padding: 10px 12px 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* Spring Segmented Mode Switcher */
+    .seg-bar {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 3px;
+      border-radius: 12px;
+      background: #141929;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      flex-shrink: 0;
+    }
+
+    .seg-thumb {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc(50% - 3px);
+      border-radius: 9px;
+      background: #232b45;
+      border: 1px solid rgba(129, 140, 248, 0.34);
+      transition: transform 0.28s cubic-bezier(0.34, 1.45, 0.64, 1), background-color 0.25s ease, border-color 0.25s ease;
+    }
+
+    .seg-btn {
+      position: relative;
+      z-index: 2;
+      padding: 6px 8px;
+      border: none;
+      background: transparent;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-sec);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: color 0.2s ease;
+    }
+    .seg-btn.active-fish { color: #a5b4fc; }
+    .seg-btn.active-farm { color: #6ee7b7; }
+    .seg-hotkey { font-size: 10px; font-weight: 500; opacity: 0.65; }
+
+    /* Live Status Hero Card */
+    .status-card {
+      border-radius: 12px;
+      padding: 9px 11px;
+      background: linear-gradient(90deg, #151a2b, #121624);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .status-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .dot-wrap {
+      position: relative;
+      width: 12px;
+      height: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .dot-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: var(--emerald);
+      animation: pulseRing 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    .dot-ring.hidden { display: none; }
+
+    .dot-core {
+      position: relative;
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--rose-solid);
+      box-shadow: 0 0 8px rgba(244, 63, 94, 0.85);
+      transition: background 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .status-text { min-width: 0; flex: 1; }
+    .status-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--coral);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .status-sub {
+      font-size: 11px;
+      color: var(--text-sec);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .counter-pill {
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.26);
+      color: #6ee7b7;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    /* Pane Containers */
+    .pane {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .pane.hidden { display: none; }
+
+    /* Collapsible Sections for Mini Mode */
+    .collapsible {
+      transition: max-height 0.32s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease;
+      overflow: hidden;
+    }
+    .collapsible.collapsed {
+      max-height: 0 !important;
+      opacity: 0 !important;
+      margin: 0 !important;
+      padding-top: 0 !important;
+      padding-bottom: 0 !important;
+      border-width: 0 !important;
+      pointer-events: none;
+    }
+
+    /* Glass Settings Card */
+    .settings-card {
+      border-radius: 12px;
+      padding: 9px 10px;
+      background: rgba(19, 24, 38, 0.94);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex-shrink: 0;
+      max-height: 110px;
+    }
+
+    .settings-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .row-label {
+      width: 60px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-sec);
+      flex-shrink: 0;
+    }
+
+    .dark-select {
+      flex: 1;
+      min-width: 0;
+      background: var(--elevated);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 11.5px;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .dark-select:disabled {
+      opacity: 0.62;
+      cursor: not-allowed;
+    }
+
+    .mini-pill-btn {
+      padding: 5px 9px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: var(--elevated);
+      color: var(--text);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.12s ease, background 0.18s ease, color 0.18s ease;
+    }
+    .mini-pill-btn:hover { background: var(--elevated-hover); }
+    .mini-pill-btn:active { transform: scale(0.95); }
+    .mini-pill-btn.locked {
+      background: rgba(16, 185, 129, 0.15);
+      color: #6ee7b7;
+      border-color: rgba(52, 211, 153, 0.28);
+    }
+    .mini-pill-btn.unlocked {
+      background: var(--amber);
+      color: #181103;
+      border-color: #fcd34d;
+    }
+
+    /* Control Mode Sub-Switch */
+    .ctrl-switch {
+      position: relative;
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 2px;
+      border-radius: 8px;
+      background: #0b0e17;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .ctrl-thumb {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      left: 2px;
+      width: calc(50% - 2px);
+      border-radius: 6px;
+      background: rgba(99, 102, 241, 0.92);
+      transition: transform 0.26s cubic-bezier(0.34, 1.45, 0.64, 1), background-color 0.22s ease;
+    }
+    .ctrl-btn {
+      position: relative;
+      z-index: 2;
+      padding: 4px 6px;
+      border: none;
+      background: transparent;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-sec);
+      cursor: pointer;
+      transition: color 0.18s ease;
+    }
+    .ctrl-btn.active-pc { color: #ffffff; }
+    .ctrl-btn.active-emu { color: #181103; }
+
+    /* Primary CTA Buttons */
+    .cta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .cta-btn {
+      position: relative;
+      overflow: hidden;
+      padding: 10px 8px;
+      border-radius: 11px;
+      border: 1px solid transparent;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.12s ease, box-shadow 0.2s ease, background 0.2s ease, color 0.2s ease;
+    }
+    .cta-btn:active { transform: scale(0.97); }
+    .cta-shimmer::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 45%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+      transform: translateX(-120%);
+    }
+    .cta-shimmer:hover::after { animation: shimmer 0.8s ease forwards; }
+
+    .cta-start-ready {
+      background: linear-gradient(90deg, #34d399, #2dd4bf);
+      color: #061811;
+      box-shadow: 0 6px 18px rgba(52, 211, 153, 0.26);
+    }
+    .cta-start-running {
+      background: rgba(16, 185, 129, 0.14);
+      color: #6ee7b7;
+      border-color: rgba(52, 211, 153, 0.24);
+      cursor: default;
+    }
+    .cta-stop-idle {
+      background: var(--elevated);
+      color: var(--muted);
+      border-color: rgba(255, 255, 255, 0.06);
+    }
+    .cta-stop-active {
+      background: linear-gradient(90deg, #f43f5e, #ec4899);
+      color: #ffffff;
+      box-shadow: 0 6px 18px rgba(244, 63, 94, 0.28);
+    }
+
+    /* Log Drawer */
+    .log-card {
+      flex: 1;
+      min-height: 0;
+      border-radius: 12px;
+      background: #101421;
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      max-height: 600px;
+    }
+
+    .log-toolbar {
+      padding: 6px 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .log-tabs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .log-tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 2px 0 4px 0;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-sec);
+      white-space: nowrap;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+    .log-tab-btn.active {
+      color: #a5b4fc;
+      border-bottom-color: var(--indigo);
+    }
+
+    .log-tools {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .chk-label {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 10.5px;
+      color: var(--text-sec);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .chk-label input { accent-color: var(--emerald); cursor: pointer; }
+
+    .tool-chip {
+      padding: 3px 6px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-sec);
+      font-size: 10.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .tool-chip:hover { background: rgba(255, 255, 255, 0.11); color: #fff; }
+    .tool-chip.cyan {
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.25);
+    }
+    .tool-chip.blue {
+      background: rgba(99, 102, 241, 0.22);
+      color: #c7d2fe;
+      border-color: rgba(129, 140, 248, 0.35);
+    }
+
+    .log-stream {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 8px 10px;
+      font-family: "Consolas", "Segoe UI", monospace;
+      font-size: 11px;
+      line-height: 1.48;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      user-select: text;
+    }
+    .log-stream.hidden { display: none; }
+
+    .dark-scroll::-webkit-scrollbar { width: 5px; }
+    .dark-scroll::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.02); }
+    .dark-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.26); border-radius: 99px; }
+    .dark-scroll::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
+
+    /* Log tag colors */
+    .tag-ROUND_COMPLETE { color: #34d399; font-weight: 700; }
+    .tag-STEP_CAST { color: #7aa2f7; font-weight: 700; }
+    .tag-STEP_WAIT { color: #fbbf24; }
+    .tag-STEP_BITE { color: #fb7185; font-weight: 800; }
+    .tag-STEP_KEEP { color: #a6e3a1; font-weight: 700; }
+    .tag-STEP_REPAIR { color: #c084fc; font-weight: 700; }
+    .tag-STEP_ADJUST { color: #38bdf8; font-style: italic; }
+    .tag-STEP_WARN { color: #fab387; }
+    .tag-STEP_INFO { color: #e2e8f0; }
+    .tag-SUCCESS { color: #34d399; }
+    .tag-WARN { color: #fbbf24; }
+    .tag-ALERT { color: #fb7185; }
+    .tag-STATS { color: #c084fc; }
+    .tag-INFO { color: #7aa2f7; }
+
+    /* Farm Table */
+    .farm-card {
+      border-radius: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+      max-height: 185px;
+    }
+    .farm-hdr {
+      display: grid;
+      grid-template-columns: 24px minmax(68px, 1fr) 74px 48px 66px 20px;
+      gap: 4px;
+      align-items: center;
+      padding: 4px 6px;
+      border-radius: 7px;
+      background: var(--elevated);
+      font-size: 9.5px;
+      font-weight: 800;
+      color: var(--indigo);
+    }
+    .farm-rows {
+      max-height: 98px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .farm-row {
+      display: grid;
+      grid-template-columns: 24px minmax(68px, 1fr) 74px 48px 66px 20px;
+      gap: 4px;
+      align-items: center;
+      padding: 4px 6px;
+      border-radius: 7px;
+      background: #171d2f;
+      font-size: 11px;
+    }
+    .farm-row:nth-child(even) { background: #141928; }
+    .mut-pill {
+      padding: 2px 5px;
+      border-radius: 6px;
+      font-size: 9.5px;
+      font-weight: 800;
+      border: 1px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+      text-align: center;
+      transition: transform 0.12s ease, background 0.16s ease, color 0.16s ease;
+    }
+    .mut-pill:active { transform: scale(0.95); }
+    .mut-pill.exclude {
+      background: rgba(99, 102, 241, 0.18);
+      color: #a5b4fc;
+      border-color: rgba(129, 140, 248, 0.34);
+    }
+    .mut-pill.include {
+      background: rgba(251, 191, 36, 0.16);
+      color: #fcd34d;
+      border-color: rgba(251, 191, 36, 0.34);
+    }
+    .mut-hdr-btn {
+      padding: 1px 4px;
+      border-radius: 5px;
+      border: 1px solid rgba(129, 140, 248, 0.32);
+      background: rgba(99, 102, 241, 0.16);
+      color: #c7d2fe;
+      font-size: 9.5px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .mut-hdr-btn:hover { background: rgba(99, 102, 241, 0.30); }
+    .farm-kg-input {
+      width: 46px;
+      background: var(--elevated);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 5px;
+      padding: 2px 3px;
+      text-align: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--emerald);
+    }
+    .farm-badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 5px;
+      border-radius: 5px;
+      text-align: center;
+      background: var(--elevated);
+    }
+    .farm-badge.all { color: var(--emerald); }
+    .farm-badge.limit { color: var(--amber); }
+    .farm-del {
+      border: none;
+      background: transparent;
+      color: var(--coral);
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .farm-ftr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 2px;
+    }
+
+    /* Modals & Toasts */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(5, 8, 15, 0.72);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.hidden { display: none; }
+    .modal-box {
+      width: 100%;
+      max-width: 340px;
+      background: #141929;
+      border: 1px solid rgba(129, 140, 248, 0.32);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-title { font-size: 13px; font-weight: 800; color: #f8fafc; }
+    .modal-desc { font-size: 11.5px; color: var(--text-sec); line-height: 1.4; white-space: pre-line; }
+    .modal-input {
+      width: 100%;
+      background: #0d111d;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 12px;
+      color: #fff;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+
+    .toast {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 80;
+      padding: 7px 12px;
+      border-radius: 9px;
+      background: #182036;
+      border: 1px solid rgba(129, 140, 248, 0.38);
+      color: #f8fafc;
+      font-size: 11.5px;
+      font-weight: 600;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      max-width: 380px;
+      text-align: center;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .toast.hidden { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(8px); }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div id="ambient-glow" class="ambient-glow"></div>
+
+    <!-- Custom Frameless Dark Titlebar -->
+    <header class="titlebar pywebview-drag-region">
+      <div class="title-brand">
+        <div class="brand-icon">🎣</div>
+        <span class="brand-name">AUTO FISHING</span>
+        <span class="brand-badge">PRO v2.6</span>
+      </div>
+
+      <div class="title-actions no-drag">
+        <button id="btn-pin" class="icon-btn active-pin" title="Ghim trên cùng: BẬT" onclick="toggleTopmost()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>
+        </button>
+        <button id="btn-opa" class="icon-btn" title="Làm mờ cửa sổ" onclick="toggleTransparent()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18" stroke-linecap="round"/></svg>
+        </button>
+        <button id="btn-mini" class="icon-btn" title="Thu gọn (Mini)" onclick="toggleMiniMode()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+        </button>
+        <div class="v-divider"></div>
+        <button class="win-btn" title="Thu nhỏ xuống Taskbar" onclick="minimizeWindow()">—</button>
+        <button class="win-btn close" title="Đóng ứng dụng" onclick="closeWindow()">✕</button>
+      </div>
+    </header>
+
+    <main class="main-body">
+      <!-- Segmented Mode Switcher -->
+      <div class="seg-bar">
+        <div id="mode-thumb" class="seg-thumb"></div>
+        <button id="tab-fishing" class="seg-btn active-fish" onclick="switchMode('FISHING')">
+          <span>🎣</span> Câu Cá <span class="seg-hotkey">F1/F2</span>
+        </button>
+        <button id="tab-farm" class="seg-btn" onclick="switchMode('FARM')">
+          <span>🌾</span> Nông Trại <span class="seg-hotkey">F5/F6</span>
+        </button>
+      </div>
+
+      <!-- Live Status Hero Card (Adapts to active mode) -->
+      <div class="status-card">
+        <div class="status-left">
+          <div class="dot-wrap">
+            <span id="status-ring" class="dot-ring hidden"></span>
+            <span id="status-dot" class="dot-core"></span>
+          </div>
+          <div class="status-text">
+            <div id="status-title" class="status-title">ĐÃ DỪNG · Nhấn F1</div>
+            <div id="status-sub" class="status-sub">Sẵn sàng bắt đầu</div>
+          </div>
+        </div>
+        <div id="counter-pill" class="counter-pill">
+          <span id="counter-text">🐟 0 con</span>
+        </div>
+      </div>
+
+      <!-- FISHING PANE -->
+      <section id="pane-fishing" class="pane">
+        <div id="fishing-settings" class="settings-card collapsible">
+          <div class="settings-row">
+            <span class="row-label">Nhân vật</span>
+            <select id="char-select" class="dark-select" onchange="onCharacterSelected()"></select>
+            <button id="btn-char-lock" class="mini-pill-btn locked" title="Khóa / Mở khóa nhân vật" onclick="toggleCharacterLock()">🔒</button>
+            <button class="mini-pill-btn" title="Chụp bảng tên nhân vật mới" onclick="startCaptureCharacter()">📷 Chụp</button>
+          </div>
+          <div class="settings-row">
+            <span class="row-label">Điều khiển</span>
+            <div class="ctrl-switch">
+              <div id="ctrl-thumb" class="ctrl-thumb"></div>
+              <button id="btn-ctrl-pc" class="ctrl-btn active-pc" onclick="setControlMode('pc_keyboard')">🖥 PC · F/Space</button>
+              <button id="btn-ctrl-emu" class="ctrl-btn" onclick="setControlMode('emulator_click')">📱 LDPlayer</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="cta-grid">
+          <button id="btn-fish-start" class="cta-btn cta-shimmer cta-start-ready" onclick="startBot()">▶ BẮT ĐẦU (F1)</button>
+          <button id="btn-fish-stop" class="cta-btn cta-stop-idle" onclick="stopBot()">■ DỪNG LẠI (F2)</button>
+        </div>
+
+        <div id="fishing-log-card" class="log-card collapsible">
+          <div class="log-toolbar">
+            <div class="log-tabs">
+              <button id="ltab-simple" class="log-tab-btn active" onclick="switchLogTab('simple')">📋 Rút gọn</button>
+              <button id="ltab-debug" class="log-tab-btn" title="Nhật ký chi tiết (Debug)" onclick="switchLogTab('debug')">🛠 Debug</button>
+            </div>
+            <div class="log-tools">
+              <label class="chk-label" title="Tự xóa nhật ký mỗi 60 giây">
+                <input id="chk-auto-clear" type="checkbox" onchange="onAutoClearChange()" /> 60s
+              </label>
+              <button id="btn-copy-log" class="tool-chip blue" style="display:none" onclick="copyDebugLog()">📋 Copy</button>
+              <button class="tool-chip cyan" onclick="testBotVision()">📸 Soi Mắt</button>
+              <button class="tool-chip" title="Mở thư mục logs/ (tự xóa sau 24h)" onclick="openLogsFolder()">📂</button>
+              <button class="tool-chip" onclick="clearCurrentLog()">Xóa</button>
+            </div>
+          </div>
+          <div id="simple-log-list" class="log-stream dark-scroll"></div>
+          <div id="debug-log-list" class="log-stream dark-scroll hidden"></div>
+        </div>
+      </section>
+
+      <!-- FARM PANE -->
+      <section id="pane-farm" class="pane hidden">
+        <div class="cta-grid">
+          <button id="btn-farm-start" class="cta-btn cta-shimmer cta-start-ready" onclick="startFarmBot()">▶ THU HOẠCH (F5)</button>
+          <button id="btn-farm-stop" class="cta-btn cta-stop-active" onclick="stopFarmBot()">■ DỪNG LẠI (F6)</button>
+        </div>
+
+        <div id="farm-table-card" class="farm-card collapsible">
+          <div class="farm-hdr">
+            <span>BẬT</span>
+            <span>TÊN QUẢ</span>
+            <button id="btn-mut-all" class="mut-hdr-btn" title="Bấm để Bật/Tắt 'Ngoại trừ trái đột biến' cho TẤT CẢ loại quả" onclick="toggleAllMutations()">🛡️ Trừ ĐB</button>
+            <span style="text-align:center">KG</span>
+            <span style="text-align:center">LỌC</span>
+            <span style="text-align:right">XÓA</span>
+          </div>
+          <div id="farm-rows" class="farm-rows dark-scroll"></div>
+          <div class="farm-ftr">
+            <button class="mini-pill-btn" style="color:var(--emerald)" onclick="openAddFruitModal()">➕ Thêm Quả Mới</button>
+            <label class="chk-label">
+              <input id="chk-auto-sell" type="checkbox" onchange="onAutoSellToggle()" /> 💰 Tự bán khi đầy túi
+            </label>
+          </div>
+        </div>
+
+        <div id="farm-log-card" class="log-card collapsible">
+          <div class="log-toolbar">
+            <span style="font-size:11px; font-weight:800; color:var(--indigo); white-space:nowrap;">NHẬT KÝ NÔNG TRẠI</span>
+            <div class="log-tools">
+              <label class="chk-label">
+                <input id="chk-farm-clear" type="checkbox" onchange="onFarmAutoClearChange()" /> 60s
+              </label>
+              <button class="tool-chip" title="Mở thư mục logs/ (tự xóa sau 24h)" onclick="openLogsFolder()">📂</button>
+              <button class="tool-chip" onclick="clearFarmLog()">Xóa</button>
+            </div>
+          </div>
+          <div id="farm-log-list" class="log-stream dark-scroll"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div id="modal-title" class="modal-title"></div>
+      <div id="modal-desc" class="modal-desc"></div>
+      <input id="modal-input-1" class="modal-input hidden" type="text" />
+      <input id="modal-input-2" class="modal-input hidden" type="text" />
+      <label id="modal-check-wrap" class="chk-label hidden" style="font-size:11.5px; color:var(--text);">
+        <input id="modal-check-1" type="checkbox" checked />
+        <span id="modal-check-text">🛡️ Ngoại trừ trái đột biến</span>
+      </label>
+      <div class="modal-actions">
+        <button id="modal-cancel" class="mini-pill-btn" onclick="closeModal()">Hủy</button>
+        <button id="modal-ok" class="mini-pill-btn locked" onclick="confirmModal()">Xác nhận</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const ui = {
+      activeMode: 'FISHING',
+      activeLogTab: 'simple',
+      isMini: false,
+      isTopmost: true,
+      isTransparent: false,
+      autoClearSimple: false,
+      autoClearDebug: true,
+      autoClearFarm: false,
+      fishingRunning: false,
+      farmRunning: false,
+      fishingStatus: { title: 'ĐÃ DỪNG · Nhấn F1', sub: 'Sẵn sàng bắt đầu', color: '#fb7185', glow: 'rgba(244,63,94,0.22)', running: false },
+      farmStatus: { title: 'ĐÃ DỪNG · Nhấn F5', sub: 'Sẵn sàng thu hoạch', color: '#fb7185', glow: 'rgba(244,63,94,0.22)', running: false },
+      fishCount: 0,
+      farmHarvestCount: 0,
+      farmSellCount: 0,
+      modalHandler: null,
+      pollBusy: false,
+      toastTimer: null,
+    };
+
+    function api() {
+      return window.pywebview && window.pywebview.api ? window.pywebview.api : null;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      if (ui.toastTimer) clearTimeout(ui.toastTimer);
+      ui.toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function appendLog(listId, text, tagClass, maxLines) {
+      const box = document.getElementById(listId);
+      const div = document.createElement('div');
+      div.className = 'log-entry ' + (tagClass ? 'tag-' + tagClass : '');
+      div.innerHTML = escapeHtml(text);
+      box.appendChild(div);
+      while (box.children.length > maxLines) {
+        box.removeChild(box.firstChild);
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function applyModeUI(mode) {
+      ui.activeMode = mode;
+      const isFish = mode === 'FISHING';
+      document.getElementById('pane-fishing').classList.toggle('hidden', !isFish);
+      document.getElementById('pane-farm').classList.toggle('hidden', isFish);
+
+      const thumb = document.getElementById('mode-thumb');
+      thumb.style.transform = isFish ? 'translateX(0%)' : 'translateX(100%)';
+      thumb.style.borderColor = isFish ? 'rgba(129,140,248,0.38)' : 'rgba(52,211,153,0.40)';
+
+      document.getElementById('tab-fishing').className = isFish ? 'seg-btn active-fish' : 'seg-btn';
+      document.getElementById('tab-farm').className = !isFish ? 'seg-btn active-farm' : 'seg-btn';
+      renderHeroStatus();
+    }
+
+    function renderHeroStatus() {
+      const st = ui.activeMode === 'FISHING' ? ui.fishingStatus : ui.farmStatus;
+      document.getElementById('ambient-glow').style.background = st.glow;
+      document.getElementById('status-ring').classList.toggle('hidden', !st.running);
+      const dot = document.getElementById('status-dot');
+      dot.style.background = st.color;
+      dot.style.boxShadow = `0 0 9px ${st.color}`;
+      const title = document.getElementById('status-title');
+      title.textContent = st.title;
+      title.style.color = st.color;
+      document.getElementById('status-sub').textContent = st.sub;
+
+      const cText = document.getElementById('counter-text');
+      cText.textContent = ui.activeMode === 'FISHING'
+        ? `🐟 ${ui.fishCount} con`
+        : `🧺 ${ui.farmHarvestCount} quả · 💰 ${ui.farmSellCount}`;
+    }
+
+    function applyControlModeUI(mode) {
+      const isEmu = mode === 'emulator_click';
+      const thumb = document.getElementById('ctrl-thumb');
+      thumb.style.transform = isEmu ? 'translateX(100%)' : 'translateX(0%)';
+      thumb.style.background = isEmu ? 'rgba(251, 191, 36, 0.94)' : 'rgba(99, 102, 241, 0.92)';
+      document.getElementById('btn-ctrl-pc').className = !isEmu ? 'ctrl-btn active-pc' : 'ctrl-btn';
+      document.getElementById('btn-ctrl-emu').className = isEmu ? 'ctrl-btn active-emu' : 'ctrl-btn';
+    }
+
+    function applyCharactersUI(chars, selected, locked) {
+      const sel = document.getElementById('char-select');
+      sel.innerHTML = '';
+      (chars || []).forEach(([display, file]) => {
+        const opt = document.createElement('option');
+        opt.value = file;
+        opt.textContent = display;
+        if (file === selected) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      sel.disabled = !!locked;
+      const btn = document.getElementById('btn-char-lock');
+      btn.textContent = locked ? '🔒' : '🔓';
+      btn.className = locked ? 'mini-pill-btn locked' : 'mini-pill-btn unlocked';
+      btn.title = locked ? 'Đã khóa nhân vật (bấm để mở)' : 'Đang mở khóa (chọn xong tự khóa)';
+    }
+
+    function applyFarmRulesUI(rules, autoSell) {
+      document.getElementById('chk-auto-sell').checked = !!autoSell;
+      const box = document.getElementById('farm-rows');
+      box.innerHTML = '';
+      const list = rules || [];
+      const allExcl = list.length > 0 && list.every(r => r.exclude_mutation !== false);
+      const anyExcl = list.some(r => r.exclude_mutation !== false);
+      ui.allExcludeMutation = allExcl;
+      const hdrBtn = document.getElementById('btn-mut-all');
+      if (hdrBtn) {
+        hdrBtn.textContent = allExcl ? '🛡️ Trừ ĐB' : (anyExcl ? '⚙ ĐB: Tùy' : '⚡ Thu ĐB');
+      }
+
+      list.forEach(r => {
+        const row = document.createElement('div');
+        row.className = 'farm-row';
+
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = !!r.enabled;
+        chk.style.accentColor = '#34d399';
+        chk.onchange = () => toggleFruit(r.name);
+
+        const nameLbl = document.createElement('span');
+        nameLbl.textContent = r.name;
+        nameLbl.style.fontWeight = '700';
+        nameLbl.style.overflow = 'hidden';
+        nameLbl.style.textOverflow = 'ellipsis';
+        nameLbl.style.whiteSpace = 'nowrap';
+
+        const excl = r.exclude_mutation !== false;
+        const mutBtn = document.createElement('button');
+        mutBtn.className = 'mut-pill ' + (excl ? 'exclude' : 'include');
+        mutBtn.textContent = excl ? '🛡️ Trừ ĐB' : '⚡ Thu ĐB';
+        mutBtn.title = excl ? 'Đang ngoại trừ trái đột biến (bấm để thu luôn)' : 'Đang thu cả trái đột biến (bấm để ngoại trừ)';
+        mutBtn.onclick = () => toggleFruitMutation(r.name);
+
+        const kgInput = document.createElement('input');
+        kgInput.className = 'farm-kg-input';
+        kgInput.value = r.max_kg > 0 ? Number(r.max_kg).toFixed(2) : '';
+        kgInput.placeholder = 'Hết';
+        kgInput.onblur = () => updateFruitKg(r.name, kgInput.value);
+        kgInput.onkeydown = (e) => { if (e.key === 'Enter') kgInput.blur(); };
+
+        const badge = document.createElement('span');
+        badge.className = 'farm-badge ' + (r.max_kg > 0 ? 'limit' : 'all');
+        badge.textContent = r.max_kg > 0 ? `< ${Number(r.max_kg).toFixed(2)}kg` : '⚡ Thu hết';
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'farm-del';
+        delBtn.textContent = '✕';
+        delBtn.onclick = () => confirmDeleteFruit(r.name);
+
+        row.append(chk, nameLbl, mutBtn, kgInput, badge, delBtn);
+        box.appendChild(row);
+      });
+    }
+
+    function applyMiniUI(isMini) {
+      ui.isMini = !!isMini;
+      document.getElementById('btn-mini').classList.toggle('active-mini', ui.isMini);
+      document.getElementById('fishing-settings').classList.toggle('collapsed', ui.isMini);
+      document.getElementById('fishing-log-card').classList.toggle('collapsed', ui.isMini);
+      document.getElementById('farm-table-card').classList.toggle('collapsed', ui.isMini);
+      document.getElementById('farm-log-card').classList.toggle('collapsed', ui.isMini);
+    }
+
+    function applyFishingState(stateName) {
+      const running = stateName !== 'IDLE' && stateName !== 'STOPPED';
+      const btnStart = document.getElementById('btn-fish-start');
+      const btnStop = document.getElementById('btn-fish-stop');
+      btnStart.className = running ? 'cta-btn cta-start-running' : 'cta-btn cta-shimmer cta-start-ready';
+      btnStart.textContent = running ? '● ĐANG CHẠY (F1)' : '▶ BẮT ĐẦU (F1)';
+      btnStop.className = running ? 'cta-btn cta-shimmer cta-stop-active' : 'cta-btn cta-stop-idle';
+
+      const map = {
+        IDLE: { title: 'ĐÃ DỪNG · Nhấn F1', sub: 'Sẵn sàng bắt đầu', color: '#fb7185', glow: 'rgba(244,63,94,0.22)', running: false },
+        STOPPED: { title: 'ĐÃ DỪNG · Nhấn F1', sub: 'Sẵn sàng bắt đầu', color: '#fb7185', glow: 'rgba(244,63,94,0.22)', running: false },
+        STAGE_1: { title: 'B1 · Quăng Cần', sub: 'Đang quăng cần...', color: '#7aa2f7', glow: 'rgba(122,162,247,0.26)', running: true },
+        STAGE_2: { title: 'B2 · Canh Cá', sub: "Đang canh dấu '!'...", color: '#fbbf24', glow: 'rgba(251,191,36,0.24)', running: true },
+        STAGE_3: { title: 'B3 · Lưu Balo', sub: 'Đang lưu cá...', color: '#34d399', glow: 'rgba(52,211,153,0.28)', running: true },
+        STAGE_REPAIR: { title: 'Sửa Cần', sub: 'Đang sửa cần câu...', color: '#c084fc', glow: 'rgba(192,132,252,0.26)', running: true },
+      };
+      ui.fishingStatus = map[stateName] || map.STOPPED;
+      if (ui.activeMode === 'FISHING') renderHeroStatus();
+    }
+
+    function applyFarmState(stateName) {
+      const map = {
+        STOPPED: { title: 'ĐÃ DỪNG · Nhấn F5', sub: 'Sẵn sàng thu hoạch', color: '#fb7185', glow: 'rgba(244,63,94,0.22)', running: false },
+        TELEPORTING: { title: 'Đến Oliver (B1)', sub: 'Đang dịch chuyển tới Oliver...', color: '#7aa2f7', glow: 'rgba(122,162,247,0.25)', running: true },
+        OPENING_HARVEST: { title: 'Mở Vườn (B2)', sub: 'Đang mở bảng nông sản...', color: '#7aa2f7', glow: 'rgba(122,162,247,0.25)', running: true },
+        APPLYING_FILTER: { title: 'Cài Đặt Lọc', sub: 'Đang chọn loại quả...', color: '#c084fc', glow: 'rgba(192,132,252,0.25)', running: true },
+        HARVESTING: { title: 'Đang Thu Hoạch', sub: 'Đang quét thẻ quả...', color: '#34d399', glow: 'rgba(52,211,153,0.28)', running: true },
+        COMPLETED: { title: 'Hoàn Thành', sub: 'Đã quét sạch toàn bộ quả!', color: '#34d399', glow: 'rgba(52,211,153,0.26)', running: false },
+      };
+      ui.farmStatus = map[stateName] || { title: 'Đang Đi Bán', sub: 'Đang bán nông sản...', color: '#fbbf24', glow: 'rgba(251,191,36,0.25)', running: true };
+      if (ui.activeMode === 'FARM') renderHeroStatus();
+    }
+
+    function switchLogTab(tab) {
+      ui.activeLogTab = tab;
+      const isSimple = tab === 'simple';
+      document.getElementById('ltab-simple').className = isSimple ? 'log-tab-btn active' : 'log-tab-btn';
+      document.getElementById('ltab-debug').className = !isSimple ? 'log-tab-btn active' : 'log-tab-btn';
+      document.getElementById('simple-log-list').classList.toggle('hidden', !isSimple);
+      document.getElementById('debug-log-list').classList.toggle('hidden', isSimple);
+      document.getElementById('btn-copy-log').style.display = isSimple ? 'none' : 'inline-block';
+      document.getElementById('chk-auto-clear').checked = isSimple ? ui.autoClearSimple : ui.autoClearDebug;
+    }
+
+    /* API Actions */
+    async function switchMode(mode) {
+      applyModeUI(mode);
+      if (api()) await api().switch_mode(mode);
+    }
+    async function toggleTopmost() {
+      if (!api()) return;
+      const r = await api().toggle_topmost();
+      ui.isTopmost = r.is_topmost;
+      const btn = document.getElementById('btn-pin');
+      btn.classList.toggle('active-pin', ui.isTopmost);
+      btn.title = ui.isTopmost ? 'Ghim trên cùng: BẬT' : 'Ghim trên cùng: TẮT';
+    }
+    async function toggleTransparent() {
+      if (!api()) return;
+      const r = await api().toggle_transparent();
+      ui.isTransparent = r.is_transparent;
+      document.getElementById('btn-opa').classList.toggle('active-opa', ui.isTransparent);
+    }
+    async function toggleMiniMode() {
+      if (!api()) return;
+      const r = await api().toggle_mini_mode();
+      applyMiniUI(r.is_mini);
+    }
+    async function minimizeWindow() { if (api()) await api().minimize_window(); }
+    async function closeWindow() { if (api()) await api().close_window(); }
+
+    async function startBot() {
+      if (!api()) return;
+      const r = await api().start_bot();
+      if (r && !r.ok && r.message) showToast(r.message);
+    }
+    async function stopBot() { if (api()) await api().stop_bot(); }
+
+    async function setControlMode(mode) {
+      applyControlModeUI(mode);
+      if (api()) await api().set_control_mode(mode);
+    }
+    async function toggleCharacterLock() {
+      if (!api()) return;
+      const r = await api().toggle_character_lock();
+      applyCharactersUI(r.characters, r.selected_character, r.character_locked);
+    }
+    async function onCharacterSelected() {
+      const val = document.getElementById('char-select').value;
+      if (!api()) return;
+      const r = await api().select_character(val);
+      applyCharactersUI(r.characters, r.selected_character, r.character_locked);
+    }
+
+    async function startCaptureCharacter() {
+      if (!api()) return;
+      const r = await api().prepare_capture_character();
+      if (!r.ok) {
+        showToast(r.message || 'Không tìm thấy bảng tên xanh lá.');
+        return;
+      }
+      openModal({
+        title: 'Lưu Tên Nhân Vật Mới',
+        desc: 'Đã phát hiện bảng tên xanh lá! Nhập tên nhân vật (không dấu, viết liền, VD: huynguyen):',
+        input1: { placeholder: 'tên_nhân_vật', value: '' },
+        onConfirm: async (v1) => {
+          const res = await api().confirm_capture_character(v1);
+          if (!res.ok) {
+            showToast(res.message || 'Tên không hợp lệ.');
+            return;
+          }
+          applyCharactersUI(res.characters, res.selected_character, res.character_locked);
+          showToast('✅ Đã lưu & khóa nhân vật mới!');
+        }
+      });
+    }
+
+    async function testBotVision() { if (api()) await api().test_bot_vision(); }
+    function clearCurrentLog() {
+      const id = ui.activeLogTab === 'simple' ? 'simple-log-list' : 'debug-log-list';
+      document.getElementById(id).innerHTML = '';
+    }
+    function clearFarmLog() { document.getElementById('farm-log-list').innerHTML = ''; }
+    async function copyDebugLog() {
+      const txt = Array.from(document.getElementById('debug-log-list').children).map(el => el.textContent).join('\n');
+      if (!txt.trim()) { showToast('⚠️ Log đang trống!'); return; }
+      if (api()) await api().copy_debug_log(txt);
+      showToast('✅ Đã copy toàn bộ Debug Log!');
+    }
+    async function openLogsFolder() {
+      if (!api()) return;
+      const r = await api().open_logs_folder();
+      if (r && !r.ok && r.message) showToast('❌ Không mở được thư mục logs: ' + r.message);
+    }
+    async function onAutoClearChange() {
+      const checked = document.getElementById('chk-auto-clear').checked;
+      if (ui.activeLogTab === 'simple') ui.autoClearSimple = checked;
+      else ui.autoClearDebug = checked;
+      if (api()) await api().set_auto_clear(ui.activeLogTab, checked);
+    }
+    async function onFarmAutoClearChange() {
+      ui.autoClearFarm = document.getElementById('chk-farm-clear').checked;
+      if (api()) await api().set_auto_clear('farm', ui.autoClearFarm);
+    }
+
+    async function startFarmBot() {
+      if (!api()) return;
+      const r = await api().start_farm_bot();
+      if (r && !r.ok && r.message) showToast(r.message);
+    }
+    async function stopFarmBot() { if (api()) await api().stop_farm_bot(); }
+    async function toggleFruit(name) {
+      if (!api()) return;
+      const r = await api().toggle_fruit(name);
+      applyFarmRulesUI(r.farm_rules, r.farm_auto_sell);
+    }
+    async function toggleFruitMutation(name) {
+      if (!api()) return;
+      const r = await api().toggle_fruit_mutation(name);
+      applyFarmRulesUI(r.farm_rules, r.farm_auto_sell);
+    }
+    async function toggleAllMutations() {
+      if (!api()) return;
+      const targetVal = !ui.allExcludeMutation;
+      const r = await api().set_all_fruits_mutation(targetVal);
+      applyFarmRulesUI(r.farm_rules, r.farm_auto_sell);
+    }
+    async function updateFruitKg(name, val) {
+      if (!api()) return;
+      const r = await api().update_fruit_kg(name, val);
+      applyFarmRulesUI(r.farm_rules, r.farm_auto_sell);
+    }
+    function openAddFruitModal() {
+      openModal({
+        title: 'Thêm Quả Mới',
+        desc: 'Nhập tên loại quả/hạt và ngưỡng kg khổng lồ (bỏ trống để thu tất cả):',
+        input1: { placeholder: 'Tên quả (VD: Sầu riêng)', value: '' },
+        input2: { placeholder: 'Ngưỡng kg (VD: 3.0)', value: '3.0' },
+        check1: { label: '🛡️ Ngoại trừ trái đột biến', checked: true },
+        onConfirm: async (v1, v2, c1) => {
+          if (!v1 || !v1.trim() || !api()) return;
+          const r = await api().add_fruit(v1.trim(), v2, c1);
+          applyFarmRulesUI(r.farm_rules, r.farm_auto_sell);
+        }
+      });
+    }
+    function confirmDeleteFruit(name) {
+      openModal({
+        title: 'Xác Nhận Xóa',
+        desc: `Bạn có chắc muốn xóa loại quả '${name}' khỏi danh sách?`,
+        onConfirm: async () => {
+          if (!api()) return;
+          const r = await api().delete_fruit(name);
+          applyFarmRulesUI(r.farm_rules, r.farm_auto_sell);
+        }
+      });
+    }
+    async function onAutoSellToggle() {
+      const val = document.getElementById('chk-auto-sell').checked;
+      if (api()) await api().set_auto_sell(val);
+    }
+
+    /* Modal Helpers */
+    function openModal(cfg) {
+      document.getElementById('modal-title').textContent = cfg.title;
+      document.getElementById('modal-desc').textContent = cfg.desc;
+      const i1 = document.getElementById('modal-input-1');
+      const i2 = document.getElementById('modal-input-2');
+      const cw = document.getElementById('modal-check-wrap');
+      const c1 = document.getElementById('modal-check-1');
+      i1.classList.toggle('hidden', !cfg.input1);
+      i2.classList.toggle('hidden', !cfg.input2);
+      cw.classList.toggle('hidden', !cfg.check1);
+      if (cfg.input1) { i1.placeholder = cfg.input1.placeholder || ''; i1.value = cfg.input1.value || ''; }
+      if (cfg.input2) { i2.placeholder = cfg.input2.placeholder || ''; i2.value = cfg.input2.value || ''; }
+      if (cfg.check1) {
+        c1.checked = cfg.check1.checked !== false;
+        document.getElementById('modal-check-text').textContent = cfg.check1.label || '';
+      }
+      ui.modalHandler = cfg.onConfirm;
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+      if (cfg.input1) setTimeout(() => i1.focus(), 40);
+    }
+    function closeModal() {
+      document.getElementById('modal-backdrop').classList.add('hidden');
+      ui.modalHandler = null;
+    }
+    async function confirmModal() {
+      const h = ui.modalHandler;
+      const v1 = document.getElementById('modal-input-1').value;
+      const v2 = document.getElementById('modal-input-2').value;
+      const c1 = document.getElementById('modal-check-1').checked;
+      closeModal();
+      if (h) await h(v1, v2, c1);
+    }
+
+    /* Event Poller */
+    function handleEvent(ev) {
+      if (ev.type === 'fishing_log') {
+        appendLog('debug-log-list', ev.raw, ev.debug_tag, 500);
+        if (ev.simple_text) {
+          appendLog('simple-log-list', ev.simple_text, ev.simple_tag, 300);
+          if (ev.ticker) {
+            ui.fishingStatus.sub = ev.ticker;
+            if (ui.activeMode === 'FISHING') renderHeroStatus();
+          }
+        }
+      } else if (ev.type === 'farm_log') {
+        appendLog('farm-log-list', ev.raw, ev.tag, 400);
+      } else if (ev.type === 'fishing_state') {
+        applyFishingState(ev.state);
+      } else if (ev.type === 'farm_state') {
+        applyFarmState(ev.state);
+      } else if (ev.type === 'fish_count') {
+        ui.fishCount = ev.count;
+        renderHeroStatus();
+        const pill = document.getElementById('counter-pill');
+        pill.classList.remove('pop-anim');
+        void pill.offsetWidth;
+        pill.classList.add('pop-anim');
+      } else if (ev.type === 'farm_counts') {
+        ui.farmHarvestCount = ev.harvest_count;
+        ui.farmSellCount = ev.sell_count;
+        renderHeroStatus();
+      } else if (ev.type === 'mode_changed') {
+        applyControlModeUI(ev.mode);
+      } else if (ev.type === 'mini_changed') {
+        applyMiniUI(ev.is_mini);
+      } else if (ev.type === 'toast') {
+        showToast(ev.message);
+      } else if (ev.type === 'auto_clear') {
+        if (ev.target === 'simple') document.getElementById('simple-log-list').innerHTML = '';
+        if (ev.target === 'debug') document.getElementById('debug-log-list').innerHTML = '';
+        if (ev.target === 'farm') document.getElementById('farm-log-list').innerHTML = '';
+      } else if (ev.type === 'uac_prompt') {
+        openModal({
+          title: 'Giả lập đang chạy quyền Administrator',
+          desc: 'Cửa sổ giả lập hiện tại đang mở bằng quyền Administrator, nên Windows chặn tool click chuột.\n\nBấm Xác nhận để khởi động lại AutoFishingBot với quyền Administrator.',
+          onConfirm: async () => { if (api()) await api().confirm_uac_relaunch(); }
+        });
+      }
+    }
+
+    async function pollLoop() {
+      if (ui.pollBusy || !api()) return;
+      ui.pollBusy = true;
+      try {
+        const events = await api().poll_events();
+        if (Array.isArray(events)) {
+          events.forEach(handleEvent);
+        }
+      } catch (_e) {
+      } finally {
+        ui.pollBusy = false;
+      }
+    }
+
+    async function bootstrap() {
+      if (!api()) return;
+      const s = await api().get_initial_state();
+      ui.fishCount = s.fish_count || 0;
+      ui.farmHarvestCount = s.farm_harvest_count || 0;
+      ui.farmSellCount = s.farm_sell_count || 0;
+      ui.autoClearSimple = !!s.auto_clear_simple;
+      ui.autoClearDebug = !!s.auto_clear_debug;
+      ui.autoClearFarm = !!s.auto_clear_farm;
+      document.getElementById('chk-auto-clear').checked = ui.autoClearSimple;
+      document.getElementById('chk-farm-clear').checked = ui.autoClearFarm;
+
+      applyModeUI(s.active_mode || 'FISHING');
+      applyControlModeUI(s.control_mode || 'pc_keyboard');
+      applyCharactersUI(s.characters, s.selected_character, s.character_locked);
+      applyFarmRulesUI(s.farm_rules, s.farm_auto_sell);
+      applyFishingState(s.fishing_state || 'STOPPED');
+      applyFarmState(s.farm_state || 'STOPPED');
+      applyMiniUI(!!s.is_mini);
+
+      await pollLoop();
+      setInterval(pollLoop, 80);
+    }
+
+    window.addEventListener('pywebviewready', bootstrap);
+  </script>
+</body>
+</html>

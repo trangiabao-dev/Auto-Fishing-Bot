@@ -42,6 +42,7 @@ region_matched.png
 debug_*.png
 scratch_*.png
 
-# Local AI Agent instructions (not committed to git)
+# Local AI Agent instructions & private updater token (not committed to git)
 AGENTS.md
+config/updater_state.json
 

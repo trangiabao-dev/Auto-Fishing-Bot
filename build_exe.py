@@ -27,7 +27,11 @@ def build():
         "--collect-all", "webview",
         "--collect-all", "clr_loader",
         "--collect-all", "pythonnet",
-        "app_gui.py"
+        "--exclude-module", "app_gui",
+        "--exclude-module", "bot_engine",
+        "--exclude-module", "core",
+        "--exclude-module", "ui",
+        "launcher.py"
     ]
     
     res = subprocess.run(cmd)
@@ -71,7 +75,19 @@ def build():
     shutil.copytree(os.path.join(base_dir, "assets"), dst_assets, ignore=ignore_junk)
     shutil.copy2(os.path.join(base_dir, "config.json"), dst_config)
 
-    # Copy Obsidian Glass HTML/Win32 UI bundle alongside AutoFishingBot.exe
+    # Copy Obsidian Glass HTML/Win32 UI bundle & external Python code (for thin-shell GitHub auto-updates)
+    for py_name in ("app_gui.py", "bot_engine.py"):
+        shutil.copy2(os.path.join(base_dir, py_name), os.path.join(dist_dir, py_name))
+
+    dst_core = os.path.join(dist_dir, "core")
+    if os.path.exists(dst_core):
+        shutil.rmtree(dst_core)
+    shutil.copytree(
+        os.path.join(base_dir, "core"),
+        dst_core,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+
     dst_ui = os.path.join(dist_dir, "ui")
     if os.path.exists(dst_ui):
         shutil.rmtree(dst_ui)

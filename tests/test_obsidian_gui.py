@@ -201,3 +201,50 @@ def test_controller_logs_and_farm_crud_and_mutual_exclusion(tmp_path, monkeypatc
     ctrl.farm_engine.state = FarmState.HARVESTING
     warn_fish = ctrl.start_bot()
     assert warn_fish["ok"] is False
+
+
+def test_farm_auto_hides_window_on_start_and_restores_on_stop_or_complete(tmp_path, monkeypatch):
+    from bot_engine import BotState
+    from core.farm_engine import FarmState
+
+    ctrl, _ = _make_controller(tmp_path, monkeypatch)
+    hide_calls = []
+    show_calls = []
+    ctrl.bind_window_callbacks(
+        on_hide=lambda: hide_calls.append(1),
+        on_show=lambda: show_calls.append(1),
+    )
+    ctrl.farm_engine.start = MagicMock()
+    ctrl.farm_engine.stop = MagicMock()
+
+    # Blocked start (fishing running) must NOT hide window
+    ctrl.engine.state = BotState.STAGE_1
+    res_blocked = ctrl.start_farm_bot()
+    assert res_blocked["ok"] is False
+    assert hide_calls == []
+    assert ctrl.is_hidden_for_farm is False
+
+    # Valid start -> hides window (and does NOT shrink to mini mode)
+    ctrl.engine.state = BotState.STOPPED
+    res_ok = ctrl.start_farm_bot()
+    assert res_ok["ok"] is True
+    assert ctrl.is_hidden_for_farm is True
+    assert ctrl.is_mini is False
+    assert len(hide_calls) == 1
+    ctrl.farm_engine.start.assert_called_once()
+
+    # Manual F6 stop -> restores window
+    ctrl.stop_farm_bot()
+    assert ctrl.is_hidden_for_farm is False
+    assert len(show_calls) == 1
+    ctrl.farm_engine.stop.assert_called_once()
+
+    # Start again -> COMPLETED followed by STOPPED must call on_show exactly once (idempotent)
+    ctrl.start_farm_bot()
+    assert ctrl.is_hidden_for_farm is True
+    assert len(hide_calls) == 2
+
+    ctrl.on_farm_state_change(FarmState.COMPLETED)
+    ctrl.on_farm_state_change(FarmState.STOPPED)
+    assert ctrl.is_hidden_for_farm is False
+    assert len(show_calls) == 2

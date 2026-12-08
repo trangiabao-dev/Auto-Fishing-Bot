@@ -3,6 +3,7 @@ import json
 import os
 import queue
 import re
+import subprocess
 import sys
 import threading
 from datetime import datetime
@@ -14,6 +15,7 @@ from core.farm_config_manager import FarmConfigManager
 from core.farm_engine import FarmEngine, FarmState
 from core.hotkey_manager import HotkeyManager, is_game_or_emulator_foreground
 from core.path_utils import get_logs_dir
+from core.updater import GitHubUpdater
 from ui.window_win32 import (
     apply_windows11_rounded_corners,
     get_window_hwnd,
@@ -109,9 +111,12 @@ class BotAppController:
         self.config_path = config_path
         self.config = load_config(config_path)
         self.audit_logger = AuditLogger(logs_dir=logs_dir or get_logs_dir())
+        self.updater = GitHubUpdater(base_dir=os.path.dirname(os.path.abspath(config_path)) or BASE_DIR)
+        self._pending_remote_sha: str = ""
 
         self.active_mode: str = "FISHING"
         self.is_mini: bool = False
+        self.is_hidden_for_farm: bool = False
         self.is_topmost: bool = True
         self.is_transparent: bool = False
         self.auto_clear_simple: bool = False
@@ -131,6 +136,8 @@ class BotAppController:
         self._on_opacity: Optional[Callable[[float], None]] = None
         self._on_minimize: Optional[Callable[[], None]] = None
         self._on_close: Optional[Callable[[], None]] = None
+        self._on_hide: Optional[Callable[[], None]] = None
+        self._on_show: Optional[Callable[[], None]] = None
 
         saved_char = self.config.get("fishing", {}).get("selected_character", "columbinaa.png")
         if saved_char == "__AUTO__":
@@ -176,6 +183,8 @@ class BotAppController:
         if start_timers:
             t = threading.Thread(target=self._auto_clear_loop, daemon=True)
             t.start()
+            if self.updater.has_token():
+                threading.Thread(target=self._startup_update_check, daemon=True).start()
 
     def bind_window_callbacks(
         self,
@@ -184,6 +193,8 @@ class BotAppController:
         on_opacity: Optional[Callable[[float], None]] = None,
         on_minimize: Optional[Callable[[], None]] = None,
         on_close: Optional[Callable[[], None]] = None,
+        on_hide: Optional[Callable[[], None]] = None,
+        on_show: Optional[Callable[[], None]] = None,
     ) -> None:
         """Binds native window manipulation callbacks (used by PyWebView or unit tests)."""
         self._on_resize = on_resize
@@ -191,6 +202,8 @@ class BotAppController:
         self._on_opacity = on_opacity
         self._on_minimize = on_minimize
         self._on_close = on_close
+        self._on_hide = on_hide
+        self._on_show = on_show
 
     def _should_suppress_hotkey(self) -> bool:
         """Blocks F1/F2/F3/F5/F6 from leaking into LDPlayer 9 (where F2 opens Recent Apps)."""
@@ -558,7 +571,68 @@ class BotAppController:
         except Exception as e:
             return {"ok": False, "message": str(e)}
 
+    # --- GitHub Auto-Updater API ---
+    def _startup_update_check(self) -> None:
+        if self._stop_event.wait(1.5):
+            return
+        self.check_for_update()
+
+    def get_updater_state(self) -> Dict[str, Any]:
+        st = self.updater.load_state()
+        return {
+            "has_token": self.updater.has_token(),
+            "masked_token": self.updater.masked_token(),
+            "installed_sha": st.get("installed_sha", ""),
+            "repo": st.get("repo", ""),
+            "branch": st.get("branch", "main"),
+        }
+
+    def save_github_token(self, token: str) -> Dict[str, Any]:
+        self.updater.set_token(token)
+        return self.check_for_update()
+
+    def check_for_update(self) -> Dict[str, Any]:
+        res = self.updater.check_for_update()
+        if res.get("status") == "update_available":
+            self._pending_remote_sha = res.get("remote_sha", "")
+            self.event_queue.put(
+                {
+                    "type": "update_available",
+                    "short_sha": res.get("short_sha", ""),
+                    "remote_sha": self._pending_remote_sha,
+                    "message": res.get("message", ""),
+                    "date": res.get("date", ""),
+                }
+            )
+        return res
+
+    def apply_update_and_restart(self) -> Dict[str, Any]:
+        target_sha = self._pending_remote_sha
+        if not target_sha:
+            chk = self.updater.check_for_update()
+            target_sha = chk.get("remote_sha", "")
+        res = self.updater.apply_update(target_sha=target_sha)
+        if not res.get("ok"):
+            return res
+        try:
+            cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.join(BASE_DIR, "app_gui.py")]
+            subprocess.Popen(cmd, cwd=BASE_DIR)
+        except Exception:
+            pass
+        threading.Timer(0.35, self.close_window).start()
+        return res
+
     # --- Farm API ---
+    def _set_farm_hidden(self, hidden: bool) -> None:
+        if hidden and not self.is_hidden_for_farm:
+            self.is_hidden_for_farm = True
+            if self._on_hide is not None:
+                self._on_hide()
+        elif not hidden and self.is_hidden_for_farm:
+            self.is_hidden_for_farm = False
+            if self._on_show is not None:
+                self._on_show()
+
     def start_farm_bot(self) -> Dict[str, Any]:
         if self.engine.state not in (BotState.STOPPED, BotState.IDLE):
             msg = "Bot Câu Cá đang chạy! Vui lòng bấm [F2] để dừng câu cá trước khi bật Nông Trại."
@@ -568,12 +642,14 @@ class BotAppController:
             msg = "Vui lòng tích chọn ít nhất 1 loại quả trong bảng nông sản trước khi bắt đầu!"
             self.event_queue.put({"type": "toast", "message": msg})
             return {"ok": False, "message": msg}
-        self._set_mini_mode(True)
+        self.on_farm_log("👻 [CHẠY NỀN] Đã ẩn cửa sổ app trong lúc thu hoạch! Bấm [F6] bất kỳ lúc nào để dừng & hiện lại app.")
+        self._set_farm_hidden(True)
         self.farm_engine.start()
         return {"ok": True}
 
     def stop_farm_bot(self) -> Dict[str, Any]:
         self.farm_engine.stop()
+        self._set_farm_hidden(False)
         if self.is_mini:
             self._set_mini_mode(False)
         return {"ok": True}
@@ -810,8 +886,10 @@ class BotAppController:
 
     def on_farm_state_change(self, new_state: FarmState) -> None:
         self.event_queue.put({"type": "farm_state", "state": new_state.name})
-        if new_state in (FarmState.STOPPED, FarmState.COMPLETED) and self.is_mini:
-            self._set_mini_mode(False)
+        if new_state in (FarmState.STOPPED, FarmState.COMPLETED):
+            self._set_farm_hidden(False)
+            if self.is_mini:
+                self._set_mini_mode(False)
 
 
 class AutoFishingApp:
@@ -845,7 +923,25 @@ class AutoFishingApp:
             on_opacity=self._set_opacity,
             on_minimize=self.window.minimize,
             on_close=self.window.destroy,
+            on_hide=self._hide_window,
+            on_show=self._show_window,
         )
+
+    def _hide_window(self) -> None:
+        try:
+            self.window.hide()
+        except Exception:
+            pass
+
+    def _show_window(self) -> None:
+        try:
+            self.window.show()
+            hwnd = self._ensure_hwnd()
+            if hwnd:
+                apply_windows11_rounded_corners(hwnd)
+                set_window_topmost(hwnd, self.controller.is_topmost)
+        except Exception:
+            pass
 
     def _ensure_hwnd(self) -> Optional[int]:
         if not self.hwnd:

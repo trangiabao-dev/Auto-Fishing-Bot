@@ -2739,6 +2739,8 @@ class FarmEngine:
 
             self._set_state(FarmState.STOPPED)
         finally:
+            if self.state != FarmState.STOPPED:
+                self._set_state(FarmState.STOPPED)
             if getattr(self, "audit_logger", None) is not None:
                 try:
                     self.audit_logger.end_session("farm", summary_meta=dict(self.stats))

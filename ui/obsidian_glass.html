@@ -229,6 +229,32 @@
     .win-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
     .win-btn.close:hover { background: rgba(244, 63, 94, 0.85); color: #fff; }
 
+    /* Update Banner */
+    .update-banner {
+      position: relative;
+      z-index: 9;
+      margin: 6px 12px 0 12px;
+      padding: 6px 9px;
+      border-radius: 10px;
+      background: linear-gradient(90deg, rgba(99, 102, 241, 0.24), rgba(56, 189, 248, 0.16));
+      border: 1px solid rgba(129, 140, 248, 0.42);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+    }
+    .update-banner.hidden { display: none; }
+    .update-text {
+      min-width: 0;
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #e0e7ff;
+      font-weight: 600;
+    }
+
     /* Main Content Container */
     .main-body {
       position: relative;
@@ -861,6 +887,9 @@
       </div>
 
       <div class="title-actions no-drag">
+        <button id="btn-update" class="icon-btn" title="Kiểm tra cập nhật (GitHub)" onclick="openUpdaterModal()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        </button>
         <button id="btn-pin" class="icon-btn active-pin" title="Ghim trên cùng: BẬT" onclick="toggleTopmost()">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>
         </button>
@@ -875,6 +904,12 @@
         <button class="win-btn close" title="Đóng ứng dụng" onclick="closeWindow()">✕</button>
       </div>
     </header>
+
+    <div id="update-banner" class="update-banner hidden">
+      <span id="update-banner-text" class="update-text">🚀 Có bản cập nhật mới</span>
+      <button class="mini-pill-btn locked" style="padding:3px 8px; font-size:10.5px;" onclick="applyUpdateNow()">Cập nhật</button>
+      <button class="win-btn" style="width:20px; height:20px;" onclick="dismissUpdateBanner()">✕</button>
+    </div>
 
     <main class="main-body">
       <!-- Segmented Mode Switcher -->
@@ -1325,6 +1360,41 @@
       const r = await api().open_logs_folder();
       if (r && !r.ok && r.message) showToast('❌ Không mở được thư mục logs: ' + r.message);
     }
+    function dismissUpdateBanner() {
+      document.getElementById('update-banner').classList.add('hidden');
+    }
+    async function applyUpdateNow() {
+      if (!api()) return;
+      showToast('⏳ Đang tải & cài đặt bản cập nhật từ GitHub...');
+      const r = await api().apply_update_and_restart();
+      if (r && !r.ok) showToast('❌ ' + (r.message || 'Cập nhật thất bại.'));
+    }
+    async function openUpdaterModal() {
+      if (!api()) return;
+      const st = await api().get_updater_state();
+      const ver = st.installed_sha ? st.installed_sha.slice(0, 7) : 'Chưa đồng bộ';
+      const tokDesc = st.has_token ? `Đã lưu Token (${st.masked_token}).` : 'Chưa có Token (chỉ cần nhập 1 lần).';
+      openModal({
+        title: '🔄 Cập nhật từ GitHub (Private)',
+        desc: `Repo: ${st.repo} (${st.branch})\nPhiên bản hiện tại: ${ver}\n${tokDesc}\n\nNhập GitHub Fine-grained Token (quyền Contents: Read-only), hoặc để trống nếu giữ Token cũ:`,
+        input1: { placeholder: 'github_pat_... (để trống để kiểm tra ngay)', value: '' },
+        onConfirm: async (tok) => {
+          showToast('🔍 Đang kiểm tra bản cập nhật...');
+          const res = tok && tok.trim()
+            ? await api().save_github_token(tok.trim())
+            : await api().check_for_update();
+          if (res.status === 'update_available') {
+            showToast(`🚀 Có bản mới (${res.short_sha})! Bấm 'Cập nhật' trên thanh thông báo.`);
+          } else if (res.status === 'up_to_date') {
+            showToast(`✅ Bạn đang dùng bản mới nhất (${res.short_sha})!`);
+          } else if (res.status === 'no_token') {
+            showToast('⚠️ Vui lòng nhập GitHub Token (Read-only) để kiểm tra.');
+          } else {
+            showToast('❌ ' + (res.message || 'Không kiểm tra được cập nhật.'));
+          }
+        }
+      });
+    }
     async function onAutoClearChange() {
       const checked = document.getElementById('chk-auto-clear').checked;
       if (ui.activeLogTab === 'simple') ui.autoClearSimple = checked;
@@ -1465,6 +1535,11 @@
         if (ev.target === 'simple') document.getElementById('simple-log-list').innerHTML = '';
         if (ev.target === 'debug') document.getElementById('debug-log-list').innerHTML = '';
         if (ev.target === 'farm') document.getElementById('farm-log-list').innerHTML = '';
+      } else if (ev.type === 'update_available') {
+        const msg = ev.message ? `🚀 Có bản mới (${ev.short_sha}): ${ev.message}` : `🚀 Có bản cập nhật mới (${ev.short_sha})`;
+        document.getElementById('update-banner-text').textContent = msg;
+        document.getElementById('update-banner').classList.remove('hidden');
+        document.getElementById('btn-update').classList.add('active-mini');
       } else if (ev.type === 'uac_prompt') {
         openModal({
           title: 'Giả lập đang chạy quyền Administrator',

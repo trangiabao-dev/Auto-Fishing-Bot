@@ -518,7 +518,10 @@ class BotEngine:
     def _log(self, message: str):
         now = datetime.now().strftime("%H:%M:%S")
         formatted = f"[{now}] {message}"
-        print(formatted)
+        try:
+            print(formatted)
+        except (UnicodeEncodeError, OSError):
+            pass
         if self.on_log:
             try:
                 self.on_log(formatted)

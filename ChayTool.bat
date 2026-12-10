@@ -1,6 +1,7 @@
 @echo off
 title Auto Fishing Tool
 cd /d "%~dp0"
+set PYTHONUTF8=1
 
 :: 1. Uu tien duong dan Python tren may hien tai
 if exist "D:\APPCODE\Python\pythonw.exe" (

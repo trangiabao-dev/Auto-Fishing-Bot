@@ -50,6 +50,11 @@ jobs:
         with:
           tag_name: latest
           name: "Auto Fishing Bot (Bản cập nhật mới nhất)"
+          body: |
+            ### 📥 Hướng dẫn tải & sử dụng
+            1. Tải file **`AutoFishingBot-Standalone.zip`** ở mục **Assets** bên dưới.
+            2. Giải nén toàn bộ thư mục ra máy tính.
+            3. Chạy file **`AutoFishingBot.exe`** (nếu Windows báo chặn file tải từ mạng, chuột phải vào file `.zip` → **Properties** → tick **Unblock** → **OK** trước khi giải nén).
           files: dist/AutoFishingBot-Standalone.zip
           prerelease: false
         env:

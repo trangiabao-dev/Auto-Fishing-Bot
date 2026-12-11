@@ -33,6 +33,31 @@ import urllib.request
 import winsound
 import zipfile
 
+
+def _resolve_base_dir() -> str:
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _unblock_zone_identifiers() -> None:
+    """Tự động gỡ cờ chặn Mark of the Web (Zone.Identifier) của Windows trước khi nạp pythonnet."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return
+    base_dir = _resolve_base_dir()
+    for root, _, files in os.walk(base_dir):
+        for fname in files:
+            if fname.lower().endswith((".dll", ".pyd", ".exe")):
+                zone_stream = os.path.join(root, fname) + ":Zone.Identifier"
+                try:
+                    if os.path.exists(zone_stream):
+                        os.remove(zone_stream)
+                except OSError:
+                    pass
+
+
+_unblock_zone_identifiers()
+
 # Third-party runtime dependencies frozen into _internal/
 import clr  # noqa: F401
 import cv2  # noqa: F401
@@ -42,12 +67,6 @@ import numpy  # noqa: F401
 import pydirectinput  # noqa: F401
 import webview  # noqa: F401
 import webview.platforms.winforms  # noqa: F401
-
-
-def _resolve_base_dir() -> str:
-    if getattr(sys, "frozen", False):
-        return os.path.dirname(os.path.abspath(sys.executable))
-    return os.path.dirname(os.path.abspath(__file__))
 
 
 def main() -> None:

@@ -41,7 +41,12 @@ jobs:
       - name: Nén dist thành AutoFishingBot-Standalone.zip
         shell: pwsh
         run: |
+          if (Test-Path "Start_Bot.bat") {
+            Copy-Item "Start_Bot.bat" -Destination "dist\AutoFishingBot\Start_Bot.bat" -Force
+          }
           if (!(Test-Path "dist\AutoFishingBot-Standalone.zip")) {
+            Compress-Archive -Path "dist\AutoFishingBot\*" -DestinationPath "dist\AutoFishingBot-Standalone.zip" -Force
+          } else {
             Compress-Archive -Path "dist\AutoFishingBot\*" -DestinationPath "dist\AutoFishingBot-Standalone.zip" -Force
           }
 
@@ -52,9 +57,9 @@ jobs:
           name: "Auto Fishing Bot (Bản cập nhật mới nhất)"
           body: |
             ### 📥 Hướng dẫn tải & sử dụng
-            1. Tải file **`AutoFishingBot-Standalone.zip`** ở mục **Assets** bên dưới.
-            2. Giải nén toàn bộ thư mục ra máy tính.
-            3. Chạy file **`AutoFishingBot.exe`** (nếu Windows báo chặn file tải từ mạng, chuột phải vào file `.zip` → **Properties** → tick **Unblock** → **OK** trước khi giải nén).
+            1. Tải file **`AutoFishingBot-Standalone.zip`** ở mục **Assets** bên dưới và giải nén ra máy tính.
+            2. Chạy file **`Start_Bot.bat`** (hoặc **`AutoFishingBot.exe`**) để mở ứng dụng.
+            3. Nếu Windows hiện bảng xanh *Windows protected your PC*, bấm **More info** → **Run anyway** ở lần mở đầu tiên.
           files: dist/AutoFishingBot-Standalone.zip
           prerelease: false
         env:

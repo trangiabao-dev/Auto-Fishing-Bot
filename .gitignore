@@ -46,3 +46,7 @@ scratch_*.png
 AGENTS.md
 config/updater_state.json
 
+.webview2_cache/
+dist/
+build/
+__pycache__/

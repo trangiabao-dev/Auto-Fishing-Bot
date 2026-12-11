@@ -3,9 +3,9 @@
     "b1_quang_can": "assets/B1_QuangCan",
     "b2_giat_can": "assets/B2_DangCau",
     "b2_cham_than": "assets/B2_DangCau/dau_cham_than",
-    "b2_vat_neo": "assets/B2_DangCau/vat_neo_ten/archive/sleepy.png",
+    "b2_vat_neo": "AUTO",
     "b3_bao_quan": "assets/B3_BaoQuan",
-    "b2_ten_nhan_vat": "assets/B2_DangCau/vat_neo_ten/archive/sleepy.png",
+    "b2_ten_nhan_vat": "AUTO",
     "b4_sua_can_title": "assets/B4_SuaCan/title",
     "b4_sua_can_btn": "assets/B4_SuaCan/button",
     "b4_hoan_thanh_title": "assets/B4_SuaCan/title_hoan_thanh",
@@ -59,6 +59,11 @@
   "fishing": {
     "selected_character": "__AUTO__",
     "character_locked": true,
-    "control_mode": "pc_keyboard"
+    "control_mode": "emulator_click"
+  },
+  "ui": {
+    "theme": "sunset",
+    "logstyle": "dot",
+    "farm_log_hidden": false
   }
 }

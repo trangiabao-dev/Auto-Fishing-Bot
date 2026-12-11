@@ -37,7 +37,14 @@ os.chdir(BASE_DIR)
 EXPANDED_SIZE: Tuple[int, int] = (430, 525)
 MINI_SIZE: Tuple[int, int] = (430, 228)
 
-VALID_UI_THEMES = {"firefly", "sakura", "sunset", "emerald", "frost", "pearl", "celestia"}
+VALID_UI_THEMES = {
+    "firefly",
+    "sunset",
+    "pearl",
+    "sakura_night",
+    "moon_smoke",
+    "lavender_mist",
+}
 VALID_UI_LOGSTYLES = {"dot", "editorial", "glass"}
 
 
@@ -127,6 +134,7 @@ class BotAppController:
         self.ui_theme: str = saved_theme if saved_theme in VALID_UI_THEMES else "firefly"
         self.ui_logstyle: str = saved_logstyle if saved_logstyle in VALID_UI_LOGSTYLES else "dot"
         self.farm_log_hidden: bool = bool(ui_cfg.get("farm_log_hidden", False))
+        self.ui_mascots: bool = bool(ui_cfg.get("mascots", True))
 
         self.active_mode: str = "FISHING"
         self.is_mini: bool = False
@@ -290,6 +298,7 @@ class BotAppController:
             "ui_theme": self.ui_theme,
             "ui_logstyle": self.ui_logstyle,
             "farm_log_hidden": self.farm_log_hidden,
+            "ui_mascots": self.ui_mascots,
             "active_mode": self.active_mode,
             "is_mini": self.is_mini,
             "is_topmost": self.is_topmost,
@@ -308,6 +317,7 @@ class BotAppController:
             "farm_auto_sell": bool(self.farm_cfg_mgr.auto_sell),
             "fishing_state": self.engine.state.name,
             "farm_state": self.farm_engine.state.name,
+            
         }
 
     def save_ui_prefs(
@@ -315,26 +325,31 @@ class BotAppController:
         theme: Optional[str] = None,
         logstyle: Optional[str] = None,
         farm_log_hidden: Optional[bool] = None,
+        mascots: Optional[bool] = None,
     ) -> Dict[str, Any]:
-        """Persists UI theme, log typography, and farm log visibility into config.json."""
+        """Persists UI theme, log typography, farm log visibility, and mascot FX into config.json."""
         if theme in VALID_UI_THEMES:
             self.ui_theme = str(theme)
         if logstyle in VALID_UI_LOGSTYLES:
             self.ui_logstyle = str(logstyle)
         if isinstance(farm_log_hidden, bool):
             self.farm_log_hidden = farm_log_hidden
+        if isinstance(mascots, bool):
+            self.ui_mascots = mascots
 
         if "ui" not in self.config or not isinstance(self.config["ui"], dict):
             self.config["ui"] = {}
         self.config["ui"]["theme"] = self.ui_theme
         self.config["ui"]["logstyle"] = self.ui_logstyle
         self.config["ui"]["farm_log_hidden"] = self.farm_log_hidden
+        self.config["ui"]["mascots"] = self.ui_mascots
         save_config(self.config, self.config_path)
         return {
             "ok": True,
             "ui_theme": self.ui_theme,
             "ui_logstyle": self.ui_logstyle,
             "farm_log_hidden": self.farm_log_hidden,
+            "ui_mascots": self.ui_mascots,
         }
 
     def poll_events(self) -> List[Dict[str, Any]]:

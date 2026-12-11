@@ -59,11 +59,12 @@
   "fishing": {
     "selected_character": "__AUTO__",
     "character_locked": true,
-    "control_mode": "emulator_click"
+    "control_mode": "pc_keyboard"
   },
   "ui": {
     "theme": "sunset",
     "logstyle": "dot",
-    "farm_log_hidden": false
+    "farm_log_hidden": false,
+    "mascots": true
   }
 }

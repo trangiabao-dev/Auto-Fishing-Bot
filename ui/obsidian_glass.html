@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>AUTO FISHING PRO v2.6</title>
 <style>
-  /* ================= DESIGN TOKENS & 7 GENSHIN-INSPIRED THEMES ================= */
+  /* ================= DESIGN TOKENS & 6 DARK COZY THEMES ================= */
 
   /* 1. ĐÊM ĐOM ĐÓM (KEPT INTACT — Genshin Starlit Astral Night) */
   :root,
@@ -52,51 +52,7 @@
     --log-rose-bg: rgba(255, 114, 148, 0.16);
   }
 
-  /* 2. SUỐI HOA ĐÀO (KEPT INTACT — Genshin Inazuma Grand Narukami Shrine) */
-  [data-theme="sakura"] {
-    --app-bg: #fff6f9;
-    --app-bg-grad: linear-gradient(180deg, #fff2f7 0%, #fffafd 52%, #fceff5 100%);
-    --hero-sky: linear-gradient(168deg, #fdf3fb 0%, #fce3ef 54%, #f5c9de 100%);
-    --wave-back: rgba(236, 162, 198, 0.34);
-    --wave-front: rgba(224, 142, 186, 0.30);
-    --wave-sheen: rgba(255, 246, 252, 0.84);
-
-    --surface: rgba(255, 255, 255, 0.88);
-    --surface-strong: rgba(255, 255, 255, 0.98);
-    --surface-soft: rgba(248, 232, 240, 0.74);
-    --border-soft: rgba(190, 96, 138, 0.12);
-    --shadow-card: 0 4px 16px rgba(182, 86, 128, 0.06), 0 1px 2px rgba(182, 86, 128, 0.04);
-    --shadow-pill: 0 2px 8px rgba(182, 86, 128, 0.09);
-
-    --ink: #432837;
-    --ink-soft: #826273;
-    --ink-muted: #ae90a0;
-    --accent: #dc608e;
-    --accent-soft: rgba(220, 96, 142, 0.13);
-    --accent-farm: #2aa072;
-    --accent-farm-soft: rgba(42, 160, 114, 0.13);
-
-    --brand-grad: linear-gradient(135deg, #f58cb4, #d65889);
-    --btn-start-grad: linear-gradient(135deg, #28be88, #199b6d);
-    --btn-stop-grad: linear-gradient(135deg, #ff6c8a, #e24368);
-    --btn-idle-bg: #f4e6ec;
-    --btn-idle-ink: #957786;
-
-    --scroll-thumb: rgba(190, 116, 148, 0.28);
-
-    --log-blue: #2282b8;
-    --log-blue-bg: rgba(34, 130, 184, 0.10);
-    --log-amber: #bd6e10;
-    --log-amber-bg: rgba(232, 148, 36, 0.12);
-    --log-green: #1a8860;
-    --log-green-bg: rgba(30, 166, 116, 0.11);
-    --log-purple: #8e48c8;
-    --log-purple-bg: rgba(154, 86, 218, 0.11);
-    --log-rose: #cc3a65;
-    --log-rose-bg: rgba(224, 78, 120, 0.11);
-  }
-
-  /* 3. BẾN HOÀNG HÔN (KEPT INTACT — Genshin Liyue Lantern Twilight) */
+  /* 2. BẾN HOÀNG HÔN (KEPT INTACT — Genshin Liyue Lantern Twilight) */
   [data-theme="sunset"] {
     --app-bg: #1b1529;
     --app-bg-grad: linear-gradient(180deg, #231a35 0%, #1b152a 52%, #151022 100%);
@@ -140,95 +96,7 @@
     --log-rose-bg: rgba(255, 126, 158, 0.16);
   }
 
-  /* 4. RỪNG NGỌC LỤC (NEW — Genshin Sumeru Avidya Emerald Forest) */
-  [data-theme="emerald"] {
-    --app-bg: #eef8f2;
-    --app-bg-grad: linear-gradient(180deg, #e4f6ec 0%, #f4fbf7 52%, #e8f6ee 100%);
-    --hero-sky: linear-gradient(166deg, #e8f8e6 0%, #c6efd8 52%, #94ddb9 100%);
-    --wave-back: rgba(54, 184, 134, 0.30);
-    --wave-front: rgba(36, 166, 120, 0.34);
-    --wave-sheen: rgba(238, 255, 245, 0.86);
-
-    --surface: rgba(255, 255, 255, 0.85);
-    --surface-strong: rgba(255, 255, 255, 0.97);
-    --surface-soft: rgba(220, 242, 230, 0.74);
-    --border-soft: rgba(22, 114, 78, 0.11);
-    --shadow-card: 0 4px 16px rgba(20, 110, 74, 0.06), 0 1px 2px rgba(20, 110, 74, 0.04);
-    --shadow-pill: 0 2px 8px rgba(20, 110, 74, 0.09);
-
-    --ink: #16362a;
-    --ink-soft: #4c7463;
-    --ink-muted: #7ba190;
-    --accent: #139666;
-    --accent-soft: rgba(19, 150, 102, 0.14);
-    --accent-farm: #0f875b;
-    --accent-farm-soft: rgba(15, 135, 91, 0.15);
-
-    --brand-grad: linear-gradient(135deg, #32ce91, #0f8a5f);
-    --btn-start-grad: linear-gradient(135deg, #22bf86, #119767);
-    --btn-stop-grad: linear-gradient(135deg, #ff6482, #e23c60);
-    --btn-idle-bg: #e1f0e8;
-    --btn-idle-ink: #668878;
-
-    --scroll-thumb: rgba(66, 134, 104, 0.28);
-
-    --log-blue: #157db2;
-    --log-blue-bg: rgba(21, 125, 178, 0.10);
-    --log-amber: #b46a08;
-    --log-amber-bg: rgba(226, 146, 24, 0.12);
-    --log-green: #0f8256;
-    --log-green-bg: rgba(19, 162, 106, 0.12);
-    --log-purple: #7c42c4;
-    --log-purple-bg: rgba(136, 78, 212, 0.11);
-    --log-rose: #c72f54;
-    --log-rose-bg: rgba(224, 68, 104, 0.11);
-  }
-
-  /* 5. BĂNG TINH TUYẾT SƠN (NEW — Genshin Dragonspine Glacial Crystal) */
-  [data-theme="frost"] {
-    --app-bg: #eef4fc;
-    --app-bg-grad: linear-gradient(180deg, #e5effc 0%, #f4f8fe 52%, #e8f1fc 100%);
-    --hero-sky: linear-gradient(166deg, #e6f0ff 0%, #c6defb 52%, #9dc7f5 100%);
-    --wave-back: rgba(112, 170, 238, 0.34);
-    --wave-front: rgba(88, 152, 232, 0.38);
-    --wave-sheen: rgba(244, 250, 255, 0.90);
-
-    --surface: rgba(255, 255, 255, 0.86);
-    --surface-strong: rgba(255, 255, 255, 0.98);
-    --surface-soft: rgba(222, 236, 252, 0.76);
-    --border-soft: rgba(48, 102, 168, 0.12);
-    --shadow-card: 0 4px 16px rgba(42, 92, 156, 0.07), 0 1px 2px rgba(42, 92, 156, 0.04);
-    --shadow-pill: 0 2px 8px rgba(42, 92, 156, 0.09);
-
-    --ink: #1b2f4a;
-    --ink-soft: #536f94;
-    --ink-muted: #829cbe;
-    --accent: #2c7de0;
-    --accent-soft: rgba(44, 125, 224, 0.14);
-    --accent-farm: #199878;
-    --accent-farm-soft: rgba(25, 152, 120, 0.14);
-
-    --brand-grad: linear-gradient(135deg, #62b6ff, #326fd6);
-    --btn-start-grad: linear-gradient(135deg, #21bc8a, #12966c);
-    --btn-stop-grad: linear-gradient(135deg, #ff6384, #e13b60);
-    --btn-idle-bg: #e1ebf6;
-    --btn-idle-ink: #6a82a1;
-
-    --scroll-thumb: rgba(86, 128, 178, 0.28);
-
-    --log-blue: #1872c4;
-    --log-blue-bg: rgba(24, 114, 196, 0.11);
-    --log-amber: #b86808;
-    --log-amber-bg: rgba(232, 144, 24, 0.12);
-    --log-green: #12845e;
-    --log-green-bg: rgba(22, 162, 116, 0.11);
-    --log-purple: #7a42cc;
-    --log-purple-bg: rgba(138, 82, 224, 0.11);
-    --log-rose: #c72f56;
-    --log-rose-bg: rgba(224, 66, 108, 0.11);
-  }
-
-  /* 6. THỦY CUNG NGỌC TRAI (NEW — Genshin Watatsumi Iridescent Pearl Reef) */
+  /* 3. THỦY CUNG NGỌC TRAI (KEPT INTACT — Genshin Watatsumi Iridescent Pearl Reef) */
   [data-theme="pearl"] {
     --app-bg: #0f1e2c;
     --app-bg-grad: linear-gradient(180deg, #132537 0%, #0f1d2c 52%, #0c1724 100%);
@@ -272,48 +140,136 @@
     --log-rose-bg: rgba(255, 134, 170, 0.16);
   }
 
-  /* 7. THIÊN ĐẢO BẠCH KIM (NEW — Genshin Celestia Platinum Ivory & Gold) */
-  [data-theme="celestia"] {
-    --app-bg: #faf7f0;
-    --app-bg-grad: linear-gradient(180deg, #f7f2e6 0%, #fcfaf4 52%, #f5efe2 100%);
-    --hero-sky: linear-gradient(168deg, #fffdf8 0%, #f7efe0 54%, #ebdcc2 100%);
-    --wave-back: rgba(218, 190, 134, 0.30);
-    --wave-front: rgba(204, 172, 112, 0.28);
-    --wave-sheen: rgba(255, 252, 240, 0.92);
+  /* 4. ĐÊM ANH ĐÀO (NEW — Velvet Plum Night & Moonlit Sakura) */
+  [data-theme="sakura_night"] {
+    --app-bg: #18111b;
+    --app-bg-grad: linear-gradient(180deg, #201624 0%, #18111c 52%, #130d16 100%);
+    --hero-sky: linear-gradient(166deg, #26162b 0%, #522947 52%, #944d6f 100%);
+    --wave-back: rgba(236, 146, 184, 0.28);
+    --wave-front: rgba(248, 178, 206, 0.30);
+    --wave-sheen: rgba(255, 234, 244, 0.66);
 
-    --surface: rgba(255, 254, 250, 0.88);
-    --surface-strong: rgba(255, 255, 255, 0.98);
-    --surface-soft: rgba(242, 234, 218, 0.72);
-    --border-soft: rgba(166, 132, 68, 0.14);
-    --shadow-card: 0 4px 16px rgba(146, 114, 54, 0.07), 0 1px 2px rgba(146, 114, 54, 0.04);
-    --shadow-pill: 0 2px 8px rgba(146, 114, 54, 0.09);
+    --surface: rgba(38, 26, 44, 0.84);
+    --surface-strong: rgba(52, 36, 60, 0.94);
+    --surface-soft: rgba(25, 17, 30, 0.80);
+    --border-soft: rgba(244, 176, 206, 0.16);
+    --shadow-card: 0 6px 22px rgba(10, 4, 14, 0.44), inset 0 1px 0 rgba(255, 208, 228, 0.08);
+    --shadow-pill: 0 2px 10px rgba(10, 4, 14, 0.36);
 
-    --ink: #352c1e;
-    --ink-soft: #786950;
-    --ink-muted: #a4947a;
-    --accent: #b8862b;
-    --accent-soft: rgba(184, 134, 43, 0.14);
-    --accent-farm: #1f9268;
-    --accent-farm-soft: rgba(31, 146, 104, 0.14);
+    --ink: #fdf1f6;
+    --ink-soft: #d7bac7;
+    --ink-muted: #a18291;
+    --accent: #f49ec0;
+    --accent-soft: rgba(244, 158, 192, 0.18);
+    --accent-farm: #5ae2ae;
+    --accent-farm-soft: rgba(90, 226, 174, 0.18);
 
-    --brand-grad: linear-gradient(135deg, #dfba6b, #b6842c);
-    --btn-start-grad: linear-gradient(135deg, #25b884, #179468);
-    --btn-stop-grad: linear-gradient(135deg, #ff6680, #de3e5c);
-    --btn-idle-bg: #efe8da;
-    --btn-idle-ink: #8e7f68;
+    --brand-grad: linear-gradient(135deg, #f8a8c8, #d86292);
+    --btn-start-grad: linear-gradient(135deg, #28cf96, #14a474);
+    --btn-stop-grad: linear-gradient(135deg, #ff678b, #df3c64);
+    --btn-idle-bg: rgba(232, 180, 204, 0.14);
+    --btn-idle-ink: #c2a5b4;
 
-    --scroll-thumb: rgba(168, 140, 92, 0.28);
+    --scroll-thumb: rgba(238, 176, 204, 0.30);
 
-    --log-blue: #1e7ab0;
-    --log-blue-bg: rgba(30, 122, 176, 0.10);
-    --log-amber: #a86c08;
-    --log-amber-bg: rgba(212, 148, 32, 0.13);
-    --log-green: #16825a;
-    --log-green-bg: rgba(24, 156, 106, 0.11);
-    --log-purple: #8048be;
-    --log-purple-bg: rgba(140, 86, 206, 0.11);
-    --log-rose: #c43654;
-    --log-rose-bg: rgba(216, 70, 100, 0.11);
+    --log-blue: #86d8ff;
+    --log-blue-bg: rgba(134, 216, 255, 0.15);
+    --log-amber: #ffd27a;
+    --log-amber-bg: rgba(255, 210, 122, 0.15);
+    --log-green: #64eeb9;
+    --log-green-bg: rgba(100, 238, 185, 0.15);
+    --log-purple: #dfb6ff;
+    --log-purple-bg: rgba(212, 166, 255, 0.16);
+    --log-rose: #ff90b0;
+    --log-rose-bg: rgba(255, 134, 168, 0.16);
+  }
+
+  /* 5. ÁNH TRĂNG HOA KHÓI (NEW — Smoky Twilight Orchid & Silver Moon) */
+  [data-theme="moon_smoke"] {
+    --app-bg: #161222;
+    --app-bg-grad: linear-gradient(180deg, #1d172d 0%, #161222 52%, #110d1b 100%);
+    --hero-sky: linear-gradient(166deg, #201838 0%, #482e60 52%, #925888 100%);
+    --wave-back: rgba(214, 158, 224, 0.28);
+    --wave-front: rgba(242, 184, 220, 0.30);
+    --wave-sheen: rgba(255, 236, 250, 0.68);
+
+    --surface: rgba(32, 25, 50, 0.84);
+    --surface-strong: rgba(45, 35, 70, 0.94);
+    --surface-soft: rgba(22, 17, 36, 0.80);
+    --border-soft: rgba(224, 180, 246, 0.16);
+    --shadow-card: 0 6px 22px rgba(8, 4, 18, 0.44), inset 0 1px 0 rgba(236, 206, 255, 0.08);
+    --shadow-pill: 0 2px 10px rgba(8, 4, 18, 0.36);
+
+    --ink: #f8f1fc;
+    --ink-soft: #ccb8d8;
+    --ink-muted: #9682a6;
+    --accent: #eaa8f0;
+    --accent-soft: rgba(234, 168, 240, 0.18);
+    --accent-farm: #5ae4b4;
+    --accent-farm-soft: rgba(90, 228, 180, 0.18);
+
+    --brand-grad: linear-gradient(135deg, #eea8f0, #a876e8);
+    --btn-start-grad: linear-gradient(135deg, #27d39b, #14a678);
+    --btn-stop-grad: linear-gradient(135deg, #ff688e, #df3c66);
+    --btn-idle-bg: rgba(210, 180, 236, 0.14);
+    --btn-idle-ink: #b9a4cb;
+
+    --scroll-thumb: rgba(218, 182, 240, 0.30);
+
+    --log-blue: #80dcff;
+    --log-blue-bg: rgba(128, 220, 255, 0.15);
+    --log-amber: #ffd278;
+    --log-amber-bg: rgba(255, 210, 120, 0.15);
+    --log-green: #64f0bc;
+    --log-green-bg: rgba(100, 240, 188, 0.15);
+    --log-purple: #dab4ff;
+    --log-purple-bg: rgba(206, 160, 255, 0.16);
+    --log-rose: #ff92b6;
+    --log-rose-bg: rgba(255, 134, 174, 0.16);
+  }
+
+  /* 6. SƯƠNG HỒNG OẢI HƯƠNG (NEW — Soft Pastel Lavender-Rose Dusk) */
+  [data-theme="lavender_mist"] {
+    --app-bg: #201a2c;
+    --app-bg-grad: linear-gradient(180deg, #271f36 0%, #201a2c 52%, #1a1425 100%);
+    --hero-sky: linear-gradient(166deg, #2f2344 0%, #5b3e74 50%, #9b648f 84%, #c686a6 100%);
+    --wave-back: rgba(234, 170, 216, 0.28);
+    --wave-front: rgba(200, 170, 246, 0.28);
+    --wave-sheen: rgba(255, 240, 252, 0.72);
+
+    --surface: rgba(44, 35, 62, 0.82);
+    --surface-strong: rgba(58, 46, 82, 0.93);
+    --surface-soft: rgba(29, 23, 44, 0.78);
+    --border-soft: rgba(238, 190, 230, 0.18);
+    --shadow-card: 0 6px 22px rgba(10, 6, 22, 0.38), inset 0 1px 0 rgba(250, 220, 248, 0.09);
+    --shadow-pill: 0 2px 10px rgba(10, 6, 22, 0.32);
+
+    --ink: #fbf3fa;
+    --ink-soft: #d7c3de;
+    --ink-muted: #a18bae;
+    --accent: #f2aad8;
+    --accent-soft: rgba(242, 170, 216, 0.18);
+    --accent-farm: #62e6b8;
+    --accent-farm-soft: rgba(98, 230, 184, 0.18);
+
+    --brand-grad: linear-gradient(135deg, #f4aad6, #b896f6);
+    --btn-start-grad: linear-gradient(135deg, #28d39c, #15a578);
+    --btn-stop-grad: linear-gradient(135deg, #ff6c92, #e03e68);
+    --btn-idle-bg: rgba(224, 192, 240, 0.15);
+    --btn-idle-ink: #c4b0d2;
+
+    --scroll-thumb: rgba(230, 192, 238, 0.32);
+
+    --log-blue: #88e0ff;
+    --log-blue-bg: rgba(136, 224, 255, 0.15);
+    --log-amber: #ffd682;
+    --log-amber-bg: rgba(255, 214, 130, 0.15);
+    --log-green: #6af0c0;
+    --log-green-bg: rgba(106, 240, 192, 0.15);
+    --log-purple: #e0bcff;
+    --log-purple-bg: rgba(212, 170, 255, 0.16);
+    --log-rose: #ff98bc;
+    --log-rose-bg: rgba(255, 140, 180, 0.16);
   }
 
   /* ================= BASE RESET ================= */
@@ -417,7 +373,7 @@
     overflow: hidden;
   }
 
-  /* ================= THEME-SPECIFIC GENSHIN FX LAYERS ================= */
+  /* ================= THEME-SPECIFIC FX LAYERS ================= */
   /* Only the active theme layer is rendered (zero overhead for inactive themes) */
   .theme-fx-layer {
     position: absolute;
@@ -426,13 +382,12 @@
     pointer-events: none;
     overflow: hidden;
   }
-  [data-theme="firefly"]  .fx-firefly  { display: block; }
-  [data-theme="sakura"]   .fx-sakura   { display: block; }
-  [data-theme="sunset"]   .fx-sunset   { display: block; }
-  [data-theme="emerald"]  .fx-emerald  { display: block; }
-  [data-theme="frost"]    .fx-frost    { display: block; }
-  [data-theme="pearl"]    .fx-pearl    { display: block; }
-  [data-theme="celestia"] .fx-celestia { display: block; }
+  [data-theme="firefly"]       .fx-firefly       { display: block; }
+  [data-theme="sunset"]        .fx-sunset        { display: block; }
+  [data-theme="pearl"]         .fx-pearl         { display: block; }
+  [data-theme="sakura_night"]  .fx-sakura-night  { display: block; }
+  [data-theme="moon_smoke"]    .fx-moon-smoke    { display: block; }
+  [data-theme="lavender_mist"] .fx-lavender-mist { display: block; }
 
   /* --- FX 1: ĐÊM ĐOM ĐÓM (KEPT INTACT) --- */
   .night-aurora {
@@ -531,78 +486,7 @@
     100% { transform: translate3d(4px, -36px, 0) scale(0.4); opacity: 0; }
   }
 
-  /* --- FX 2: SUỐI HOA ĐÀO (KEPT INTACT) --- */
-  .sakura-mist {
-    position: absolute;
-    left: -24px;
-    top: -22px;
-    width: 260px;
-    height: 115px;
-    border-radius: 50%;
-    background: radial-gradient(ellipse at center, rgba(244, 186, 226, 0.42) 0%, rgba(255, 220, 238, 0.16) 52%, transparent 74%);
-    will-change: transform, opacity;
-    animation: auroraBreathe 8s ease-in-out infinite;
-  }
-
-  .sakura-branch {
-    position: absolute;
-    right: -4px;
-    top: -4px;
-    width: 168px;
-    height: 82px;
-    opacity: 0.64;
-    transform-origin: top right;
-    will-change: transform;
-    animation: branchSway 5.8s ease-in-out infinite;
-  }
-  @keyframes branchSway {
-    0%, 100% { transform: rotate(0deg); }
-    50% { transform: rotate(-2.5deg); }
-  }
-
-  .sakura-petal {
-    position: absolute;
-    top: -14px;
-    width: 13px;
-    height: 10px;
-    opacity: 0;
-    will-change: transform, opacity;
-    animation: petalFall 6.6s ease-in-out infinite;
-  }
-  .sakura-petal.p1 { left: 14%; width: 13px; animation-delay: 0s;    animation-duration: 6.4s; }
-  .sakura-petal.p2 { left: 28%; width: 10px; animation-delay: 1.3s;  animation-duration: 7.4s; }
-  .sakura-petal.p3 { left: 42%; width: 14px; animation-delay: 2.6s;  animation-duration: 6.0s; }
-  .sakura-petal.p4 { left: 56%; width: 11px; animation-delay: 0.7s;  animation-duration: 7.6s; }
-  .sakura-petal.p5 { left: 70%; width: 10px; animation-delay: 3.4s;  animation-duration: 6.8s; }
-  .sakura-petal.p6 { left: 22%; width: 9px;  animation-delay: 4.3s;  animation-duration: 7.1s; }
-  .sakura-petal.p7 { left: 50%; width: 12px; animation-delay: 5.0s;  animation-duration: 6.3s; }
-  .sakura-petal.p8 { left: 82%; width: 11px; animation-delay: 2.0s;  animation-duration: 6.9s; }
-
-  @keyframes petalFall {
-    0%   { transform: translate3d(-12px, -4px, 0) rotate(0deg) scale(0.8); opacity: 0; }
-    14%  { opacity: 0.94; }
-    45%  { transform: translate3d(28px, 38px, 0) rotate(84deg) scale(1.04); opacity: 0.9; }
-    78%  { transform: translate3d(54px, 74px, 0) rotate(156deg) scale(0.92); opacity: 0.65; }
-    100% { transform: translate3d(74px, 102px, 0) rotate(215deg) scale(0.74); opacity: 0; }
-  }
-
-  .sakura-wisp {
-    position: absolute;
-    bottom: 14px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #fff4fa;
-    box-shadow: 0 0 9px 2px rgba(242, 134, 186, 0.68);
-    opacity: 0;
-    will-change: transform, opacity;
-    animation: fireflyDrift 6.8s ease-in-out infinite;
-  }
-  .sakura-wisp.sw1 { left: 26%; animation-delay: 0.6s; animation-duration: 6.6s; }
-  .sakura-wisp.sw2 { left: 52%; animation-delay: 2.8s; animation-duration: 7.4s; }
-  .sakura-wisp.sw3 { left: 74%; animation-delay: 1.7s; animation-duration: 6.2s; }
-
-  /* --- FX 3: BẾN HOÀNG HÔN (KEPT INTACT) --- */
+  /* --- FX 2: BẾN HOÀNG HÔN (KEPT INTACT) --- */
   .dusk-halo {
     position: absolute;
     right: 92px;
@@ -681,155 +565,7 @@
   .dusk-ember.de2 { left: 58%; bottom: 14px; animation-delay: 2.2s; animation-duration: 7.0s; }
   .dusk-ember.de3 { left: 75%; bottom: 18px; animation-delay: 3.7s; animation-duration: 5.8s; }
 
-  /* --- FX 4: RỪNG NGỌC LỤC (Sumeru Sunbeams, Swaying Canopy, Drifting Leaves & Dendro Spores) --- */
-  .emerald-halo {
-    position: absolute;
-    left: -18px;
-    top: -26px;
-    width: 165px;
-    height: 105px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(255, 253, 210, 0.72) 0%, rgba(182, 245, 186, 0.32) 48%, transparent 74%);
-    will-change: transform, opacity;
-    animation: sunPulse 7s ease-in-out infinite;
-  }
-
-  .emerald-ray {
-    position: absolute;
-    top: -30px;
-    width: 44px;
-    height: 155px;
-    background: linear-gradient(180deg, rgba(255, 254, 224, 0.54) 0%, rgba(196, 250, 212, 0.16) 60%, transparent 100%);
-    transform-origin: top center;
-    will-change: transform, opacity;
-    animation: emeraldRaySweep 7.8s ease-in-out infinite;
-  }
-  .emerald-ray.er1 { left: 46px; animation-delay: 0s; }
-  .emerald-ray.er2 { left: 108px; width: 30px; animation-delay: 2.4s; animation-duration: 8.8s; }
-  @keyframes emeraldRaySweep {
-    0%, 100% { transform: rotate(-20deg) translateX(0); opacity: 0.34; }
-    50% { transform: rotate(-16deg) translateX(9px); opacity: 0.78; }
-  }
-
-  .emerald-branch {
-    position: absolute;
-    right: -4px;
-    top: -4px;
-    width: 164px;
-    height: 82px;
-    opacity: 0.62;
-    transform-origin: top right;
-    will-change: transform;
-    animation: branchSway 6.4s ease-in-out infinite;
-  }
-
-  .emerald-leaf {
-    position: absolute;
-    top: -14px;
-    width: 14px;
-    height: 10px;
-    opacity: 0;
-    will-change: transform, opacity;
-    animation: leafFall 7.0s ease-in-out infinite;
-  }
-  .emerald-leaf.el1 { left: 16%; width: 13px; animation-delay: 0s;    animation-duration: 6.8s; }
-  .emerald-leaf.el2 { left: 34%; width: 11px; animation-delay: 1.6s;  animation-duration: 7.5s; }
-  .emerald-leaf.el3 { left: 52%; width: 14px; animation-delay: 3.1s;  animation-duration: 6.3s; }
-  .emerald-leaf.el4 { left: 68%; width: 11px; animation-delay: 0.9s;  animation-duration: 7.9s; }
-  .emerald-leaf.el5 { left: 82%; width: 10px; animation-delay: 4.1s;  animation-duration: 6.6s; }
-  .emerald-leaf.el6 { left: 26%; width: 12px; animation-delay: 4.8s;  animation-duration: 7.2s; }
-
-  @keyframes leafFall {
-    0%   { transform: translate3d(-10px, -4px, 0) rotate(-18deg) scale(0.8); opacity: 0; }
-    15%  { opacity: 0.92; }
-    48%  { transform: translate3d(24px, 38px, 0) rotate(52deg) scale(1.02); opacity: 0.88; }
-    80%  { transform: translate3d(46px, 72px, 0) rotate(118deg) scale(0.9); opacity: 0.60; }
-    100% { transform: translate3d(62px, 98px, 0) rotate(162deg) scale(0.74); opacity: 0; }
-  }
-
-  .dendro-spore {
-    position: absolute;
-    bottom: 12px;
-    width: 5.5px;
-    height: 5.5px;
-    border-radius: 50%;
-    background: #eefc9e;
-    box-shadow: 0 0 8px 2px rgba(132, 236, 134, 0.78);
-    opacity: 0;
-    will-change: transform, opacity;
-    animation: fireflyDrift 6.4s ease-in-out infinite;
-  }
-  .dendro-spore.sp1 { left: 22%; animation-delay: 0.3s; }
-  .dendro-spore.sp2 { left: 44%; animation-delay: 1.9s; animation-duration: 7.1s; }
-  .dendro-spore.sp3 { left: 63%; animation-delay: 3.4s; animation-duration: 5.9s; }
-  .dendro-spore.sp4 { left: 79%; animation-delay: 1.1s; animation-duration: 6.7s; }
-
-  /* --- FX 5: BĂNG TINH TUYẾT SƠN (Dragonspine Frost Aurora, Ice Crystals & 6-point Snowflakes) --- */
-  .frost-veil {
-    position: absolute;
-    right: -20px;
-    top: -26px;
-    width: 240px;
-    height: 118px;
-    border-radius: 50%;
-    background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.72) 0%, rgba(168, 214, 255, 0.32) 48%, transparent 75%);
-    will-change: transform, opacity;
-    animation: auroraBreathe 7.8s ease-in-out infinite;
-  }
-
-  .frost-crystal-cluster {
-    position: absolute;
-    right: 6px;
-    top: 4px;
-    width: 128px;
-    height: 76px;
-    opacity: 0.56;
-    will-change: opacity;
-    animation: crystalShimmer 5.6s ease-in-out infinite;
-  }
-  @keyframes crystalShimmer {
-    0%, 100% { opacity: 0.44; }
-    50% { opacity: 0.74; }
-  }
-
-  .snowflake {
-    position: absolute;
-    top: -14px;
-    width: 12px;
-    height: 12px;
-    opacity: 0;
-    will-change: transform, opacity;
-    animation: snowFall 7.4s linear infinite;
-  }
-  .snowflake.sf1 { left: 14%; width: 12px; height: 12px; animation-delay: 0s;    animation-duration: 7.2s; }
-  .snowflake.sf2 { left: 28%; width: 9px;  height: 9px;  animation-delay: 1.4s;  animation-duration: 8.2s; }
-  .snowflake.sf3 { left: 42%; width: 13px; height: 13px; animation-delay: 2.8s;  animation-duration: 6.8s; }
-  .snowflake.sf4 { left: 56%; width: 10px; height: 10px; animation-delay: 0.7s;  animation-duration: 8.6s; }
-  .snowflake.sf5 { left: 70%; width: 11px; height: 11px; animation-delay: 3.6s;  animation-duration: 7.5s; }
-  .snowflake.sf6 { left: 84%; width: 9px;  height: 9px;  animation-delay: 2.1s;  animation-duration: 7.9s; }
-  .snowflake.sf7 { left: 34%; width: 10px; height: 10px; animation-delay: 5.0s;  animation-duration: 7.0s; }
-
-  @keyframes snowFall {
-    0%   { transform: translate3d(0, -6px, 0) rotate(0deg) scale(0.8); opacity: 0; }
-    14%  { opacity: 0.94; }
-    50%  { transform: translate3d(14px, 44px, 0) rotate(90deg) scale(1); opacity: 0.88; }
-    84%  { transform: translate3d(-4px, 80px, 0) rotate(160deg) scale(0.9); opacity: 0.55; }
-    100% { transform: translate3d(6px, 102px, 0) rotate(200deg) scale(0.72); opacity: 0; }
-  }
-
-  .cryo-glint {
-    position: absolute;
-    width: 11px;
-    height: 11px;
-    will-change: transform, opacity;
-    animation: starTwinkle 3.6s ease-in-out infinite;
-  }
-  .cryo-glint.cg1 { left: 22%; top: 24%; animation-delay: 0.3s; }
-  .cryo-glint.cg2 { left: 48%; top: 18%; width: 13px; height: 13px; animation-delay: 1.5s; }
-  .cryo-glint.cg3 { left: 66%; top: 34%; width: 9px;  height: 9px;  animation-delay: 2.6s; }
-  .cryo-glint.cg4 { left: 78%; top: 16%; animation-delay: 0.9s; }
-
-  /* --- FX 6: THỦY CUNG NGỌC TRAI (Watatsumi Iridescent Reef: Caustic Aura, Coral, Pearl Bubbles & Floating Jellyfish) --- */
+  /* --- FX 3: THỦY CUNG NGỌC TRAI (KEPT INTACT) --- */
   .pearl-aurora {
     position: absolute;
     right: -12px;
@@ -898,70 +634,173 @@
     100% { transform: translate3d(-4px, -52px, 0) scale(1.22); opacity: 0; }
   }
 
-  /* --- FX 7: THIÊN ĐẢO BẠCH KIM (Celestia Ivory Gold: Radiant Halo, Rotating Celestial Ring, Drifting Feathers & Gold Glints) --- */
-  .celestia-halo {
+  /* --- FX 4: ĐÊM ANH ĐÀO (NEW — Moonlit Sakura Branch, Falling Petals & Rosy Wisps) --- */
+  .sakura-night-mist {
     position: absolute;
-    right: 98px;
-    top: -30px;
-    width: 210px;
-    height: 120px;
+    left: -24px;
+    top: -22px;
+    width: 260px;
+    height: 118px;
     border-radius: 50%;
-    background: radial-gradient(ellipse at center, rgba(255, 248, 218, 0.85) 0%, rgba(235, 200, 128, 0.30) 48%, transparent 74%);
+    background: radial-gradient(ellipse at center, rgba(244, 154, 196, 0.30) 0%, rgba(190, 96, 148, 0.14) 50%, transparent 74%);
     will-change: transform, opacity;
-    animation: sunPulse 6.8s ease-in-out infinite;
+    animation: auroraBreathe 8s ease-in-out infinite;
   }
 
-  .celestia-ring {
+  .sakura-branch {
     position: absolute;
-    right: 146px;
-    top: -12px;
-    width: 82px;
+    right: -4px;
+    top: -4px;
+    width: 168px;
     height: 82px;
-    opacity: 0.34;
+    opacity: 0.72;
+    transform-origin: top right;
     will-change: transform;
-    animation: slowOrbit 28s linear infinite;
+    animation: branchSway 5.8s ease-in-out infinite;
   }
-  @keyframes slowOrbit {
-    0% { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
+  @keyframes branchSway {
+    0%, 100% { transform: rotate(0deg); }
+    50% { transform: rotate(-2.5deg); }
   }
 
-  .celestia-feather {
+  .sakura-petal {
     position: absolute;
-    top: -16px;
-    width: 18px;
+    top: -14px;
+    width: 13px;
     height: 10px;
     opacity: 0;
     will-change: transform, opacity;
-    animation: featherDrift 7.8s ease-in-out infinite;
+    animation: petalFall 6.6s ease-in-out infinite;
   }
-  .celestia-feather.cf1 { left: 18%; width: 17px; animation-delay: 0s;   animation-duration: 7.4s; }
-  .celestia-feather.cf2 { left: 36%; width: 14px; animation-delay: 1.9s; animation-duration: 8.4s; }
-  .celestia-feather.cf3 { left: 54%; width: 18px; animation-delay: 3.6s; animation-duration: 7.0s; }
-  .celestia-feather.cf4 { left: 72%; width: 15px; animation-delay: 1.1s; animation-duration: 8.1s; }
-  .celestia-feather.cf5 { left: 28%; width: 13px; animation-delay: 5.2s; animation-duration: 7.7s; }
+  .sakura-petal.p1 { left: 14%; width: 13px; animation-delay: 0s;    animation-duration: 6.4s; }
+  .sakura-petal.p2 { left: 28%; width: 10px; animation-delay: 1.3s;  animation-duration: 7.4s; }
+  .sakura-petal.p3 { left: 42%; width: 14px; animation-delay: 2.6s;  animation-duration: 6.0s; }
+  .sakura-petal.p4 { left: 56%; width: 11px; animation-delay: 0.7s;  animation-duration: 7.6s; }
+  .sakura-petal.p5 { left: 70%; width: 10px; animation-delay: 3.4s;  animation-duration: 6.8s; }
+  .sakura-petal.p6 { left: 22%; width: 9px;  animation-delay: 4.3s;  animation-duration: 7.1s; }
+  .sakura-petal.p7 { left: 50%; width: 12px; animation-delay: 5.0s;  animation-duration: 6.3s; }
+  .sakura-petal.p8 { left: 82%; width: 11px; animation-delay: 2.0s;  animation-duration: 6.9s; }
 
-  @keyframes featherDrift {
-    0%   { transform: translate3d(-12px, -4px, 0) rotate(-14deg) scale(0.8); opacity: 0; }
-    16%  { opacity: 0.92; }
-    46%  { transform: translate3d(24px, 34px, 0) rotate(22deg) scale(1); opacity: 0.88; }
-    76%  { transform: translate3d(6px, 64px, 0) rotate(-18deg) scale(0.92); opacity: 0.60; }
-    100% { transform: translate3d(28px, 94px, 0) rotate(14deg) scale(0.75); opacity: 0; }
+  @keyframes petalFall {
+    0%   { transform: translate3d(-12px, -4px, 0) rotate(0deg) scale(0.8); opacity: 0; }
+    14%  { opacity: 0.92; }
+    45%  { transform: translate3d(28px, 38px, 0) rotate(84deg) scale(1.04); opacity: 0.88; }
+    78%  { transform: translate3d(54px, 74px, 0) rotate(156deg) scale(0.92); opacity: 0.62; }
+    100% { transform: translate3d(74px, 102px, 0) rotate(215deg) scale(0.74); opacity: 0; }
   }
 
-  .gold-star {
+  .sakura-wisp {
     position: absolute;
-    width: 11px;
-    height: 11px;
+    bottom: 14px;
+    width: 5.5px;
+    height: 5.5px;
+    border-radius: 50%;
+    background: #ffe8f3;
+    box-shadow: 0 0 9px 2px rgba(246, 146, 194, 0.78);
+    opacity: 0;
     will-change: transform, opacity;
-    animation: starTwinkle 3.8s ease-in-out infinite;
+    animation: fireflyDrift 6.8s ease-in-out infinite;
   }
-  .gold-star.gs1 { left: 22%; top: 22%; animation-delay: 0.2s; }
-  .gold-star.gs2 { left: 48%; top: 15%; width: 13px; height: 13px; animation-delay: 1.4s; }
-  .gold-star.gs3 { left: 66%; top: 34%; width: 9px;  height: 9px;  animation-delay: 2.5s; }
-  .gold-star.gs4 { left: 80%; top: 18%; animation-delay: 0.9s; }
+  .sakura-wisp.sw1 { left: 24%; animation-delay: 0.6s; animation-duration: 6.6s; }
+  .sakura-wisp.sw2 { left: 48%; animation-delay: 2.8s; animation-duration: 7.4s; }
+  .sakura-wisp.sw3 { left: 72%; animation-delay: 1.7s; animation-duration: 6.2s; }
 
-  /* Shared water-surface sunlight glints */
+  /* --- FX 5: ÁNH TRĂNG HOA KHÓI (NEW — Smoky Orchid Mist, Crescent Moon & Translucent Petals) --- */
+  .smoke-aurora {
+    position: absolute;
+    right: -18px;
+    top: -28px;
+    width: 260px;
+    height: 122px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(236, 168, 240, 0.30) 0%, rgba(168, 114, 224, 0.18) 48%, transparent 75%);
+    will-change: transform, opacity;
+    animation: auroraBreathe 7.8s ease-in-out infinite;
+  }
+
+  .smoke-veil {
+    position: absolute;
+    left: -26px;
+    bottom: 2px;
+    width: 240px;
+    height: 76px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(244, 186, 224, 0.22) 0%, rgba(188, 138, 224, 0.10) 52%, transparent 74%);
+    will-change: transform, opacity;
+    animation: auroraBreathe 9.2s ease-in-out infinite reverse;
+  }
+
+  .smoke-moon {
+    position: absolute;
+    right: 174px;
+    top: 20px;
+    width: 24px;
+    height: 24px;
+    opacity: 0.94;
+    filter: drop-shadow(0 0 8px rgba(244, 196, 255, 0.65));
+    will-change: transform, opacity;
+    animation: moonGlow 5.8s ease-in-out infinite;
+  }
+
+  .smoke-wisp {
+    position: absolute;
+    bottom: 14px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #f9e6ff;
+    box-shadow: 0 0 9px 2px rgba(226, 160, 248, 0.78);
+    opacity: 0;
+    will-change: transform, opacity;
+    animation: fireflyDrift 6.6s ease-in-out infinite;
+  }
+  .smoke-wisp.mw1 { left: 22%; animation-delay: 0.4s; animation-duration: 6.4s; }
+  .smoke-wisp.mw2 { left: 46%; animation-delay: 2.3s; animation-duration: 7.2s; }
+  .smoke-wisp.mw3 { left: 70%; animation-delay: 1.3s; animation-duration: 6.0s; }
+
+  /* --- FX 6: SƯƠNG HỒNG OẢI HƯƠNG (NEW — Pastel Pink-Lavender Aurora & Iridescent Rose Bubbles) --- */
+  .lavender-aurora {
+    position: absolute;
+    right: -14px;
+    top: -26px;
+    width: 270px;
+    height: 126px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(244, 174, 218, 0.34) 0%, rgba(190, 152, 246, 0.22) 48%, transparent 75%);
+    will-change: transform, opacity;
+    animation: auroraBreathe 7.4s ease-in-out infinite;
+  }
+
+  .lavender-mist-left {
+    position: absolute;
+    left: -22px;
+    top: -18px;
+    width: 220px;
+    height: 105px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(212, 168, 250, 0.24) 0%, rgba(244, 184, 216, 0.12) 52%, transparent 74%);
+    will-change: transform, opacity;
+    animation: auroraBreathe 8.6s ease-in-out infinite reverse;
+  }
+
+  .lav-bubble {
+    position: absolute;
+    bottom: 8px;
+    border-radius: 50%;
+    border: 1.2px solid rgba(255, 224, 244, 0.85);
+    background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.95) 0%, rgba(244, 178, 218, 0.40) 52%, rgba(196, 158, 250, 0.30) 100%);
+    box-shadow: 0 0 8px rgba(242, 174, 218, 0.48);
+    opacity: 0;
+    will-change: transform, opacity;
+    animation: pearlBubbleRise 6.4s ease-in-out infinite;
+  }
+  .lav-bubble.lb1 { left: 18%; width: 7px; height: 7px; animation-delay: 0s;   animation-duration: 6.0s; }
+  .lav-bubble.lb2 { left: 34%; width: 5px; height: 5px; animation-delay: 1.6s; animation-duration: 6.8s; }
+  .lav-bubble.lb3 { left: 50%; width: 9px; height: 9px; animation-delay: 2.8s; animation-duration: 6.2s; }
+  .lav-bubble.lb4 { left: 66%; width: 6px; height: 6px; animation-delay: 0.9s; animation-duration: 7.0s; }
+  .lav-bubble.lb5 { left: 81%; width: 7px; height: 7px; animation-delay: 3.7s; animation-duration: 5.8s; }
+
+  /* Shared water-surface glints */
   .water-glint {
     position: absolute;
     bottom: 9px;
@@ -1202,21 +1041,7 @@
   .tool-btn.active-theme {
     background: var(--accent);
     border-color: transparent;
-    color: #ffffff;
-  }
-  [data-theme="firefly"] .tool-btn.active-pin,
-  [data-theme="firefly"] .tool-btn.active-opa,
-  [data-theme="firefly"] .tool-btn.active-mini,
-  [data-theme="firefly"] .tool-btn.active-theme,
-  [data-theme="sunset"] .tool-btn.active-pin,
-  [data-theme="sunset"] .tool-btn.active-opa,
-  [data-theme="sunset"] .tool-btn.active-mini,
-  [data-theme="sunset"] .tool-btn.active-theme,
-  [data-theme="pearl"] .tool-btn.active-pin,
-  [data-theme="pearl"] .tool-btn.active-opa,
-  [data-theme="pearl"] .tool-btn.active-mini,
-  [data-theme="pearl"] .tool-btn.active-theme {
-    color: #0d1624;
+    color: #111424;
   }
   .tool-btn.win-close:hover {
     background: #ef4466;
@@ -1470,9 +1295,9 @@
   }
   .banner-cta {
     background: var(--accent);
-    color: #fff;
+    color: #111424;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 700;
     padding: 3px 10px;
     border-radius: 99px;
   }
@@ -2222,7 +2047,7 @@
     transform: scale(0.95);
   }
 
-  /* ================= IN-APP THEME SETTINGS PANEL (7 THEMES) ================= */
+  /* ================= IN-APP THEME SETTINGS PANEL (6 THEMES) ================= */
   #theme-panel {
     position: absolute;
     inset: 0;
@@ -2297,9 +2122,6 @@
     text-align: left;
     transition: border-color 0.18s ease, transform 0.14s ease, box-shadow 0.18s ease;
   }
-  .theme-opt.span-full {
-    grid-column: 1 / -1;
-  }
   .theme-opt:hover {
     transform: translateY(-1px);
   }
@@ -2314,15 +2136,14 @@
     height: 24px;
     border-radius: 50%;
     flex-shrink: 0;
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.10);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   }
-  .swatch-firefly  { background: linear-gradient(135deg, #15214d 0%, #63dcff 65%, #ffe694 100%); }
-  .swatch-sakura   { background: linear-gradient(135deg, #fdf3fb 0%, #f5b4d0 100%); }
-  .swatch-sunset   { background: linear-gradient(135deg, #32224d 0%, #c9686e 58%, #ffcb80 100%); }
-  .swatch-emerald  { background: linear-gradient(135deg, #e8f8e6 0%, #7ad8ae 60%, #199a6c 100%); }
-  .swatch-frost    { background: linear-gradient(135deg, #edf5ff 0%, #99c8f7 65%, #3b82f6 100%); }
-  .swatch-pearl    { background: linear-gradient(135deg, #163b54 0%, #5ce2dc 55%, #b88cff 100%); }
-  .swatch-celestia { background: linear-gradient(135deg, #fffdf8 0%, #efe2c8 58%, #c99a3e 100%); }
+  .swatch-firefly       { background: linear-gradient(135deg, #15214d 0%, #63dcff 65%, #ffe694 100%); }
+  .swatch-sunset        { background: linear-gradient(135deg, #32224d 0%, #c9686e 58%, #ffcb80 100%); }
+  .swatch-pearl         { background: linear-gradient(135deg, #163b54 0%, #5ce2dc 55%, #b88cff 100%); }
+  .swatch-sakura-night  { background: linear-gradient(135deg, #2a1730 0%, #9c4d74 58%, #f8b2ce 100%); }
+  .swatch-moon-smoke    { background: linear-gradient(135deg, #22193a 0%, #7d4c86 58%, #efb2f2 100%); }
+  .swatch-lavender-mist { background: linear-gradient(135deg, #34264e 0%, #a06694 55%, #f4b6dc 100%); }
 
   .theme-opt-name {
     font-size: 11.8px;
@@ -2637,7 +2458,7 @@
 <body>
 <div id="app-shell" data-pond="idle" data-running="false">
 
-  <!-- ==================== HERO HEADER & 7 GENSHIN-INSPIRED POND SCENES ==================== -->
+  <!-- ==================== HERO HEADER & 6 DARK COZY POND SCENES ==================== -->
   <header class="hero-header pywebview-drag-region">
     <div id="ambient-glow"></div>
 
@@ -2661,56 +2482,7 @@
         <span class="firefly-orb cyan"></span>
       </div>
 
-      <!-- THEME FX 2: SUỐI HOA ĐÀO (KEPT INTACT) -->
-      <div class="theme-fx-layer fx-sakura">
-        <div class="sakura-mist"></div>
-        <svg class="sakura-branch" viewBox="0 0 170 86" fill="none">
-          <path d="M172 6 C140 13 112 24 76 34 C58 39 45 38 30 44" stroke="#b97890" stroke-width="2.1" stroke-linecap="round" opacity="0.62" />
-          <path d="M118 20 C105 33 96 44 82 52" stroke="#b97890" stroke-width="1.5" stroke-linecap="round" opacity="0.52" />
-          <path d="M84 32 C74 22 65 18 56 17" stroke="#b97890" stroke-width="1.2" stroke-linecap="round" opacity="0.45" />
-          <g fill="#f9b6cf">
-            <circle cx="86" cy="27" r="5.2" />
-            <circle cx="93" cy="23" r="4.6" />
-            <circle cx="90" cy="33" r="4.5" />
-            <circle cx="81" cy="33" r="4.1" fill="#ffd8e8" />
-            <circle cx="87" cy="28" r="1.6" fill="#eb7ca6" />
-          </g>
-          <g fill="#fccce0">
-            <circle cx="53" cy="36" r="4.5" />
-            <circle cx="59" cy="32" r="3.8" />
-            <circle cx="56" cy="40" r="3.6" />
-            <circle cx="50" cy="39" r="3.2" fill="#ffe5f0" />
-            <circle cx="55" cy="36" r="1.4" fill="#eb7ca6" />
-          </g>
-          <g fill="#f6acc8">
-            <circle cx="126" cy="17" r="4.8" />
-            <circle cx="132" cy="13" r="4.2" />
-            <circle cx="129" cy="22" r="4" />
-            <circle cx="128" cy="17" r="1.5" fill="#e6739f" />
-          </g>
-          <g fill="#fbd4e4">
-            <circle cx="84" cy="50" r="3.8" />
-            <circle cx="89" cy="48" r="3.3" />
-            <circle cx="86" cy="54" r="3.1" />
-            <circle cx="86" cy="50" r="1.2" fill="#eb7ca6" />
-          </g>
-        </svg>
-        <svg class="sakura-petal p1" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f7aac7" /></svg>
-        <svg class="sakura-petal p2" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#fccde0" /></svg>
-        <svg class="sakura-petal p3" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f39abc" /></svg>
-        <svg class="sakura-petal p4" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#fde0ec" /></svg>
-        <svg class="sakura-petal p5" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f6b2cc" /></svg>
-        <svg class="sakura-petal p6" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#fad2e2" /></svg>
-        <svg class="sakura-petal p7" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f4a4c4" /></svg>
-        <svg class="sakura-petal p8" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f9c2d8" /></svg>
-        <span class="sakura-wisp sw1"></span>
-        <span class="sakura-wisp sw2"></span>
-        <span class="sakura-wisp sw3"></span>
-        <svg class="water-glint g1" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#ffffff" /></svg>
-        <svg class="water-glint g3" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#ffe6f2" /></svg>
-      </div>
-
-      <!-- THEME FX 3: BẾN HOÀNG HÔN (KEPT INTACT) -->
+      <!-- THEME FX 2: BẾN HOÀNG HÔN (KEPT INTACT) -->
       <div class="theme-fx-layer fx-sunset">
         <div class="dusk-halo"></div>
         <div class="dusk-sun-disc"></div>
@@ -2755,58 +2527,7 @@
         <svg class="water-glint g4" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#ffe29e" /></svg>
       </div>
 
-      <!-- THEME FX 4: RỪNG NGỌC LỤC (NEW — Sumeru Sunbeams, Canopy Branch, Drifting Leaves & Dendro Spores) -->
-      <div class="theme-fx-layer fx-emerald">
-        <div class="emerald-halo"></div>
-        <div class="emerald-ray er1"></div>
-        <div class="emerald-ray er2"></div>
-        <svg class="emerald-branch" viewBox="0 0 170 86" fill="none">
-          <path d="M172 6 C138 14 108 24 72 34 C54 39 40 38 26 44" stroke="#368c64" stroke-width="2" stroke-linecap="round" opacity="0.58" />
-          <path d="M118 20 C104 32 95 42 82 50" stroke="#368c64" stroke-width="1.4" stroke-linecap="round" opacity="0.48" />
-          <path d="M90 28 C82 18 96 12 104 20 C98 28 94 28 90 28 Z" fill="#52c98e" opacity="0.82" />
-          <path d="M62 35 C52 26 66 20 74 28 C68 35 65 36 62 35 Z" fill="#6fdba4" opacity="0.82" />
-          <path d="M126 17 C118 8 134 4 140 12 C134 18 130 18 126 17 Z" fill="#47be83" opacity="0.80" />
-          <path d="M86 46 C76 42 82 56 92 54 C92 49 89 47 86 46 Z" fill="#7be0ad" opacity="0.78" />
-          <path d="M40 40 C30 33 42 26 50 34 C46 39 43 40 40 40 Z" fill="#8ce8b9" opacity="0.76" />
-        </svg>
-        <svg class="emerald-leaf el1" viewBox="0 0 18 12"><path d="M1 6 C5 1 13 1 17 6 C13 11 5 11 1 6 Z" fill="#48c488" /><path d="M2 6 H15" stroke="#baf7d6" stroke-width="0.8" /></svg>
-        <svg class="emerald-leaf el2" viewBox="0 0 18 12"><path d="M1 6 C5 1 13 1 17 6 C13 11 5 11 1 6 Z" fill="#72dca4" /><path d="M2 6 H15" stroke="#d8ffea" stroke-width="0.8" /></svg>
-        <svg class="emerald-leaf el3" viewBox="0 0 18 12"><path d="M1 6 C5 1 13 1 17 6 C13 11 5 11 1 6 Z" fill="#3bb67c" /><path d="M2 6 H15" stroke="#b6f5d4" stroke-width="0.8" /></svg>
-        <svg class="emerald-leaf el4" viewBox="0 0 18 12"><path d="M1 6 C5 1 13 1 17 6 C13 11 5 11 1 6 Z" fill="#92e8b8" /><path d="M2 6 H15" stroke="#ffffff" stroke-width="0.8" /></svg>
-        <svg class="emerald-leaf el5" viewBox="0 0 18 12"><path d="M1 6 C5 1 13 1 17 6 C13 11 5 11 1 6 Z" fill="#59ce94" /><path d="M2 6 H15" stroke="#d0fce4" stroke-width="0.8" /></svg>
-        <svg class="emerald-leaf el6" viewBox="0 0 18 12"><path d="M1 6 C5 1 13 1 17 6 C13 11 5 11 1 6 Z" fill="#a8f0c6" /><path d="M2 6 H15" stroke="#ffffff" stroke-width="0.8" /></svg>
-        <span class="dendro-spore sp1"></span>
-        <span class="dendro-spore sp2"></span>
-        <span class="dendro-spore sp3"></span>
-        <span class="dendro-spore sp4"></span>
-        <svg class="water-glint g1" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#f8ffdc" /></svg>
-        <svg class="water-glint g3" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#ffffff" /></svg>
-      </div>
-
-      <!-- THEME FX 5: BĂNG TINH TUYẾT SƠN (NEW — Dragonspine Frost Veil, Ice Crystals & 6-point Snowflakes) -->
-      <div class="theme-fx-layer fx-frost">
-        <div class="frost-veil"></div>
-        <svg class="frost-crystal-cluster" viewBox="0 0 140 84" fill="none">
-          <polygon points="108,8 118,32 108,58 98,32" fill="#ffffff" opacity="0.72" />
-          <polygon points="108,8 118,32 108,58" fill="#bfe2ff" opacity="0.62" />
-          <polygon points="84,18 92,38 84,56 76,38" fill="#ffffff" opacity="0.62" />
-          <polygon points="84,18 92,38 84,56" fill="#a2d2ff" opacity="0.54" />
-          <polygon points="126,22 133,40 126,56 119,40" fill="#e6f4ff" opacity="0.68" />
-        </svg>
-        <svg class="snowflake sf1" viewBox="0 0 16 16" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"><line x1="8" y1="1.5" x2="8" y2="14.5" /><line x1="2.4" y1="4.8" x2="13.6" y2="11.2" /><line x1="13.6" y1="4.8" x2="2.4" y2="11.2" /></svg>
-        <svg class="snowflake sf2" viewBox="0 0 16 16" stroke="#e4f2ff" stroke-width="1.3" stroke-linecap="round"><line x1="8" y1="1.5" x2="8" y2="14.5" /><line x1="2.4" y1="4.8" x2="13.6" y2="11.2" /><line x1="13.6" y1="4.8" x2="2.4" y2="11.2" /></svg>
-        <svg class="snowflake sf3" viewBox="0 0 16 16" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"><line x1="8" y1="1.5" x2="8" y2="14.5" /><line x1="2.4" y1="4.8" x2="13.6" y2="11.2" /><line x1="13.6" y1="4.8" x2="2.4" y2="11.2" /></svg>
-        <svg class="snowflake sf4" viewBox="0 0 16 16" stroke="#d4ebff" stroke-width="1.3" stroke-linecap="round"><line x1="8" y1="1.5" x2="8" y2="14.5" /><line x1="2.4" y1="4.8" x2="13.6" y2="11.2" /><line x1="13.6" y1="4.8" x2="2.4" y2="11.2" /></svg>
-        <svg class="snowflake sf5" viewBox="0 0 16 16" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"><line x1="8" y1="1.5" x2="8" y2="14.5" /><line x1="2.4" y1="4.8" x2="13.6" y2="11.2" /><line x1="13.6" y1="4.8" x2="2.4" y2="11.2" /></svg>
-        <svg class="snowflake sf6" viewBox="0 0 16 16" stroke="#eaf6ff" stroke-width="1.3" stroke-linecap="round"><line x1="8" y1="1.5" x2="8" y2="14.5" /><line x1="2.4" y1="4.8" x2="13.6" y2="11.2" /><line x1="13.6" y1="4.8" x2="2.4" y2="11.2" /></svg>
-        <svg class="snowflake sf7" viewBox="0 0 16 16" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"><line x1="8" y1="1.5" x2="8" y2="14.5" /><line x1="2.4" y1="4.8" x2="13.6" y2="11.2" /><line x1="13.6" y1="4.8" x2="2.4" y2="11.2" /></svg>
-        <svg class="cryo-glint cg1" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#ffffff" /></svg>
-        <svg class="cryo-glint cg2" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#d9eeff" /></svg>
-        <svg class="cryo-glint cg3" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#ffffff" /></svg>
-        <svg class="cryo-glint cg4" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#e6f5ff" /></svg>
-      </div>
-
-      <!-- THEME FX 6: THỦY CUNG NGỌC TRAI (NEW — Watatsumi Iridescent Reef, Jellyfish, Coral & Pearl Bubbles) -->
+      <!-- THEME FX 3: THỦY CUNG NGỌC TRAI (KEPT INTACT) -->
       <div class="theme-fx-layer fx-pearl">
         <div class="pearl-aurora"></div>
         <svg class="pearl-coral" viewBox="0 0 120 68" fill="none" stroke="#8deae8" stroke-width="2.6" stroke-linecap="round">
@@ -2829,25 +2550,99 @@
         <svg class="water-glint g4" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#f2d8ff" /></svg>
       </div>
 
-      <!-- THEME FX 7: THIÊN ĐẢO BẠCH KIM (NEW — Celestia Halo, Orbiting Ring, Drifting Feathers & Gold Starlight) -->
-      <div class="theme-fx-layer fx-celestia">
-        <div class="celestia-halo"></div>
-        <svg class="celestia-ring" viewBox="0 0 100 100" fill="none">
-          <circle cx="50" cy="50" r="42" stroke="#c99c45" stroke-width="1" stroke-dasharray="6 5" />
-          <circle cx="50" cy="50" r="32" stroke="#dfb96b" stroke-width="0.9" />
-          <path d="M50 4 L52 14 L50 18 L48 14 Z M50 96 L52 86 L50 82 L48 86 Z M4 50 L14 52 L18 50 L14 48 Z M96 50 L86 52 L82 50 L86 48 Z" fill="#d4a64a" />
+      <!-- THEME FX 4: ĐÊM ANH ĐÀO (NEW — Moonlit Sakura Branch, Crescent Moon, Petals & Rosy Wisps) -->
+      <div class="theme-fx-layer fx-sakura-night">
+        <div class="sakura-night-mist"></div>
+        <svg class="night-moon" viewBox="0 0 28 28">
+          <path d="M18.8 4.2 A9.5 9.5 0 1 0 23.6 19.6 A7.8 7.8 0 1 1 18.8 4.2 Z" fill="#ffeaf4" />
         </svg>
-        <svg class="celestia-feather cf1" viewBox="0 0 24 12"><path d="M2 8 C7 2 16 1 22 4 C18 8 11 10 2 8 Z" fill="#ffffff" /><path d="M3 8 Q12 5 20 4" stroke="#e4c37b" stroke-width="0.9" fill="none" /></svg>
-        <svg class="celestia-feather cf2" viewBox="0 0 24 12"><path d="M2 8 C7 2 16 1 22 4 C18 8 11 10 2 8 Z" fill="#fff9eb" /><path d="M3 8 Q12 5 20 4" stroke="#d8b05c" stroke-width="0.9" fill="none" /></svg>
-        <svg class="celestia-feather cf3" viewBox="0 0 24 12"><path d="M2 8 C7 2 16 1 22 4 C18 8 11 10 2 8 Z" fill="#ffffff" /><path d="M3 8 Q12 5 20 4" stroke="#e8ca86" stroke-width="0.9" fill="none" /></svg>
-        <svg class="celestia-feather cf4" viewBox="0 0 24 12"><path d="M2 8 C7 2 16 1 22 4 C18 8 11 10 2 8 Z" fill="#fffaf0" /><path d="M3 8 Q12 5 20 4" stroke="#d8b05c" stroke-width="0.9" fill="none" /></svg>
-        <svg class="celestia-feather cf5" viewBox="0 0 24 12"><path d="M2 8 C7 2 16 1 22 4 C18 8 11 10 2 8 Z" fill="#ffffff" /><path d="M3 8 Q12 5 20 4" stroke="#e4c37b" stroke-width="0.9" fill="none" /></svg>
-        <svg class="gold-star gs1" viewBox="0 0 16 16"><path d="M8 0.5 L9.4 6.6 L15.5 8 L9.4 9.4 L8 15.5 L6.6 9.4 L0.5 8 L6.6 6.6 Z" fill="#e2b453" /></svg>
-        <svg class="gold-star gs2" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#ffffff" /></svg>
-        <svg class="gold-star gs3" viewBox="0 0 16 16"><path d="M8 1 L9.3 6.7 L15 8 L9.3 9.3 L8 15 L6.7 9.3 L1 8 L6.7 6.7 Z" fill="#d9a642" /></svg>
-        <svg class="gold-star gs4" viewBox="0 0 16 16"><path d="M8 0.5 L9.4 6.6 L15.5 8 L9.4 9.4 L8 15.5 L6.6 9.4 L0.5 8 L6.6 6.6 Z" fill="#fff8de" /></svg>
-        <svg class="water-glint g1" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#fffdf2" /></svg>
-        <svg class="water-glint g3" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#f7e2ad" /></svg>
+        <svg class="sakura-branch" viewBox="0 0 170 86" fill="none">
+          <path d="M172 6 C140 13 112 24 76 34 C58 39 45 38 30 44" stroke="#a66882" stroke-width="2.1" stroke-linecap="round" opacity="0.68" />
+          <path d="M118 20 C105 33 96 44 82 52" stroke="#a66882" stroke-width="1.5" stroke-linecap="round" opacity="0.56" />
+          <path d="M84 32 C74 22 65 18 56 17" stroke="#a66882" stroke-width="1.2" stroke-linecap="round" opacity="0.48" />
+          <g fill="#f9b6cf">
+            <circle cx="86" cy="27" r="5.2" />
+            <circle cx="93" cy="23" r="4.6" />
+            <circle cx="90" cy="33" r="4.5" />
+            <circle cx="81" cy="33" r="4.1" fill="#ffd8e8" />
+            <circle cx="87" cy="28" r="1.6" fill="#eb7ca6" />
+          </g>
+          <g fill="#fccce0">
+            <circle cx="53" cy="36" r="4.5" />
+            <circle cx="59" cy="32" r="3.8" />
+            <circle cx="56" cy="40" r="3.6" />
+            <circle cx="50" cy="39" r="3.2" fill="#ffe5f0" />
+            <circle cx="55" cy="36" r="1.4" fill="#eb7ca6" />
+          </g>
+          <g fill="#f6acc8">
+            <circle cx="126" cy="17" r="4.8" />
+            <circle cx="132" cy="13" r="4.2" />
+            <circle cx="129" cy="22" r="4" />
+            <circle cx="128" cy="17" r="1.5" fill="#e6739f" />
+          </g>
+          <g fill="#fbd4e4">
+            <circle cx="84" cy="50" r="3.8" />
+            <circle cx="89" cy="48" r="3.3" />
+            <circle cx="86" cy="54" r="3.1" />
+            <circle cx="86" cy="50" r="1.2" fill="#eb7ca6" />
+          </g>
+        </svg>
+        <svg class="sakura-petal p1" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f7aac7" /></svg>
+        <svg class="sakura-petal p2" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#fccde0" /></svg>
+        <svg class="sakura-petal p3" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f39abc" /></svg>
+        <svg class="sakura-petal p4" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#fde0ec" /></svg>
+        <svg class="sakura-petal p5" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f6b2cc" /></svg>
+        <svg class="sakura-petal p6" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#fad2e2" /></svg>
+        <svg class="sakura-petal p7" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f4a4c4" /></svg>
+        <svg class="sakura-petal p8" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f9c2d8" /></svg>
+        <span class="sakura-wisp sw1"></span>
+        <span class="sakura-wisp sw2"></span>
+        <span class="sakura-wisp sw3"></span>
+        <svg class="star-4pt s1" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#ffe6f2" /></svg>
+        <svg class="star-4pt s2" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#ffd2e6" /></svg>
+        <svg class="water-glint g1" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#ffe8f3" /></svg>
+        <svg class="water-glint g3" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#ffd2e8" /></svg>
+      </div>
+
+      <!-- THEME FX 5: ÁNH TRĂNG HOA KHÓI (NEW — Silver Moon, Smoky Lavender-Pink Mist, Stars & Petals) -->
+      <div class="theme-fx-layer fx-moon-smoke">
+        <div class="smoke-aurora"></div>
+        <div class="smoke-veil"></div>
+        <svg class="smoke-moon" viewBox="0 0 28 28">
+          <path d="M18.8 4.2 A9.5 9.5 0 1 0 23.6 19.6 A7.8 7.8 0 1 1 18.8 4.2 Z" fill="#fdf0ff" />
+        </svg>
+        <svg class="star-4pt s1" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#f6d8ff" /></svg>
+        <svg class="star-4pt s2" viewBox="0 0 16 16"><path d="M8 0.5 L9.6 6.4 L15.5 8 L9.6 9.6 L8 15.5 L6.4 9.6 L0.5 8 L6.4 6.4 Z" fill="#ffffff" /></svg>
+        <svg class="star-4pt s3" viewBox="0 0 16 16"><path d="M8 1 L9.3 6.7 L15 8 L9.3 9.3 L8 15 L6.7 9.3 L1 8 L6.7 6.7 Z" fill="#ffd8ee" /></svg>
+        <svg class="star-4pt s4" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#ebd2ff" /></svg>
+        <svg class="star-4pt s5" viewBox="0 0 16 16"><path d="M8 1.5 L9.2 6.8 L14.5 8 L9.2 9.2 L8 14.5 L6.8 9.2 L1.5 8 L6.8 6.8 Z" fill="#ffe2f4" /></svg>
+        <svg class="sakura-petal p1" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f2b8dc" opacity="0.86" /></svg>
+        <svg class="sakura-petal p2" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#e2b4f6" opacity="0.82" /></svg>
+        <svg class="sakura-petal p4" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#fbd4ec" opacity="0.84" /></svg>
+        <svg class="sakura-petal p5" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#dca8f0" opacity="0.80" /></svg>
+        <svg class="sakura-petal p7" viewBox="0 0 18 14"><path d="M2 7 C4 1 12 1 16 5 C14 7 14 7 16 9 C12 13 4 13 2 7 Z" fill="#f5c2e2" opacity="0.85" /></svg>
+        <span class="smoke-wisp mw1"></span>
+        <span class="smoke-wisp mw2"></span>
+        <span class="smoke-wisp mw3"></span>
+        <svg class="water-glint g2" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#f8dfff" /></svg>
+        <svg class="water-glint g4" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#ffe6f6" /></svg>
+      </div>
+
+      <!-- THEME FX 6: SƯƠNG HỒNG OẢI HƯƠNG (NEW — Pastel Pink-Lavender Aurora & Iridescent Rose Bubbles) -->
+      <div class="theme-fx-layer fx-lavender-mist">
+        <div class="lavender-aurora"></div>
+        <div class="lavender-mist-left"></div>
+        <span class="lav-bubble lb1"></span>
+        <span class="lav-bubble lb2"></span>
+        <span class="lav-bubble lb3"></span>
+        <span class="lav-bubble lb4"></span>
+        <span class="lav-bubble lb5"></span>
+        <svg class="star-4pt s1" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#ffe0f4" /></svg>
+        <svg class="star-4pt s2" viewBox="0 0 16 16"><path d="M8 0.5 L9.6 6.4 L15.5 8 L9.6 9.6 L8 15.5 L6.4 9.6 L0.5 8 L6.4 6.4 Z" fill="#e5d0ff" /></svg>
+        <svg class="star-4pt s3" viewBox="0 0 16 16"><path d="M8 1 L9.3 6.7 L15 8 L9.3 9.3 L8 15 L6.7 9.3 L1 8 L6.7 6.7 Z" fill="#ffffff" /></svg>
+        <svg class="star-4pt s4" viewBox="0 0 16 16"><path d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z" fill="#ffd4ec" /></svg>
+        <svg class="water-glint g1" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#ffe6f6" /></svg>
+        <svg class="water-glint g3" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#ebd8ff" /></svg>
       </div>
 
       <!-- Animated Layered Water Waves -->
@@ -3094,12 +2889,12 @@
       </section>
     </div>
 
-    <!-- ==================== IN-APP THEME & APPEARANCE PANEL (7 THEMES) ==================== -->
+    <!-- ==================== IN-APP THEME & APPEARANCE PANEL (6 THEMES) ==================== -->
     <section id="theme-panel" aria-hidden="true">
       <div class="tp-head">
         <div>
           <div class="tp-title">Giao diện &amp; Chủ đề</div>
-          <div class="tp-sub">Chọn 1 trong 7 chủ đề, xem trực tiếp ở trên rồi bấm Lưu</div>
+          <div class="tp-sub">Chọn 1 trong 6 chủ đề, xem trực tiếp ở trên rồi bấm Lưu</div>
         </div>
         <button id="tp-btn-x" class="tool-btn" type="button" aria-label="Đóng">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
@@ -3111,21 +2906,13 @@
 
       <div class="tp-body">
         <div>
-          <div class="tp-section-label">Chủ đề &amp; Hiệu ứng (7 mẫu)</div>
+          <div class="tp-section-label">Chủ đề &amp; Hiệu ứng (6 mẫu)</div>
           <div class="theme-grid">
             <button class="theme-opt" type="button" data-pick-theme="firefly">
               <span class="theme-swatch swatch-firefly"></span>
               <span>
                 <span class="theme-opt-name">Đêm Đom Đóm</span>
                 <span class="theme-opt-desc">Trăng, sao băng &amp; đom đóm</span>
-              </span>
-            </button>
-
-            <button class="theme-opt" type="button" data-pick-theme="sakura">
-              <span class="theme-swatch swatch-sakura"></span>
-              <span>
-                <span class="theme-opt-name">Suối Hoa Đào</span>
-                <span class="theme-opt-desc">Cánh đào rơi &amp; linh quang</span>
               </span>
             </button>
 
@@ -3137,22 +2924,6 @@
               </span>
             </button>
 
-            <button class="theme-opt" type="button" data-pick-theme="emerald">
-              <span class="theme-swatch swatch-emerald"></span>
-              <span>
-                <span class="theme-opt-name">Rừng Ngọc Lục</span>
-                <span class="theme-opt-desc">Nắng rừng, lá rơi &amp; bào tử</span>
-              </span>
-            </button>
-
-            <button class="theme-opt" type="button" data-pick-theme="frost">
-              <span class="theme-swatch swatch-frost"></span>
-              <span>
-                <span class="theme-opt-name">Băng Tinh Tuyết Sơn</span>
-                <span class="theme-opt-desc">Tuyết 6 cánh &amp; pha lê băng</span>
-              </span>
-            </button>
-
             <button class="theme-opt" type="button" data-pick-theme="pearl">
               <span class="theme-swatch swatch-pearl"></span>
               <span>
@@ -3161,11 +2932,27 @@
               </span>
             </button>
 
-            <button class="theme-opt span-full" type="button" data-pick-theme="celestia">
-              <span class="theme-swatch swatch-celestia"></span>
+            <button class="theme-opt" type="button" data-pick-theme="sakura_night">
+              <span class="theme-swatch swatch-sakura-night"></span>
               <span>
-                <span class="theme-opt-name">Thiên Đảo Bạch Kim</span>
-                <span class="theme-opt-desc">Bạch kim ánh vàng, vòng thiên cầu &amp; lông vũ trắng bay nhẹ</span>
+                <span class="theme-opt-name">Đêm Anh Đào</span>
+                <span class="theme-opt-desc">Cành đào đêm, trăng &amp; hoa rơi</span>
+              </span>
+            </button>
+
+            <button class="theme-opt" type="button" data-pick-theme="moon_smoke">
+              <span class="theme-swatch swatch-moon-smoke"></span>
+              <span>
+                <span class="theme-opt-name">Ánh Trăng Hoa Khói</span>
+                <span class="theme-opt-desc">Trăng bạc, sương tím &amp; hoa khói</span>
+              </span>
+            </button>
+
+            <button class="theme-opt" type="button" data-pick-theme="lavender_mist">
+              <span class="theme-swatch swatch-lavender-mist"></span>
+              <span>
+                <span class="theme-opt-name">Sương Hồng Oải Hương</span>
+                <span class="theme-opt-desc">Cực quang hồng tím &amp; bong bóng</span>
               </span>
             </button>
           </div>
@@ -3229,7 +3016,7 @@
   var THEME_KEY = "af_ui_theme_v26";
   var LOG_KEY = "af_ui_logstyle_v26";
   var FARM_LOG_HIDDEN_KEY = "af_farm_log_hidden_v26";
-  var VALID_THEMES = ["firefly", "sakura", "sunset", "emerald", "frost", "pearl", "celestia"];
+  var VALID_THEMES = ["firefly", "sunset", "pearl", "sakura_night", "moon_smoke", "lavender_mist"];
   var VALID_LOGS = ["dot", "editorial", "glass"];
 
   var root = document.documentElement;

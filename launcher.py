@@ -41,19 +41,16 @@ def _resolve_base_dir() -> str:
 
 
 def _unblock_zone_identifiers() -> None:
-    """Tự động gỡ cờ chặn Mark of the Web (Zone.Identifier) của Windows trước khi nạp pythonnet."""
+    """Ép xóa luồng Zone.Identifier (Mark of the Web) bằng Windows API trước khi nạp pythonnet."""
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return
     base_dir = _resolve_base_dir()
+    delete_file = ctypes.windll.kernel32.DeleteFileW
     for root, _, files in os.walk(base_dir):
         for fname in files:
-            if fname.lower().endswith((".dll", ".pyd", ".exe")):
+            if fname.lower().endswith((".dll", ".pyd", ".exe", ".config")):
                 zone_stream = os.path.join(root, fname) + ":Zone.Identifier"
-                try:
-                    if os.path.exists(zone_stream):
-                        os.remove(zone_stream)
-                except OSError:
-                    pass
+                delete_file(zone_stream)
 
 
 _unblock_zone_identifiers()

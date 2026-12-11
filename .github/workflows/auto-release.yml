@@ -1,0 +1,52 @@
+name: Auto Build Dist & Release
+
+on:
+  push:
+    branches:
+      - main
+      - ui-cozy
+    paths-ignore:
+      - '**.md'
+      - '.gitignore'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Tải mã nguồn về máy chủ build
+        uses: actions/checkout@v4
+
+      - name: Cài đặt Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cài đặt thư viện dự án và PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build thư mục dist
+        run: |
+          python build_exe.py
+
+      - name: Nén dist thành AutoFishingBot-Standalone.zip
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist\AutoFishingBot-Standalone.zip")) {
+            Compress-Archive -Path "dist\AutoFishingBot\*" -DestinationPath "dist\AutoFishingBot-Standalone.zip" -Force
+          }
+
+      - name: Tự động cập nhật file .zip lên GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Auto Fishing Bot (Bản cập nhật mới nhất)"
+          files: dist/AutoFishingBot-Standalone.zip
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

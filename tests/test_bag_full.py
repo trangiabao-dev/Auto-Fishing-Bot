@@ -7,7 +7,7 @@ from bot_engine import BotEngine, BotState
 
 def test_all_25_user_samples_detected_as_bag_full():
     """Validates that all 25 user sample images across 2 folders and outside are detected."""
-    base_dir = r"D:\ToolPT\assets\B5_TuiDay"
+    base_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "bag_full")
     toast_files = glob.glob(os.path.join(base_dir, "thong bao tui da day", "*.jpg"))
     speech_files = glob.glob(os.path.join(base_dir, "tin nhan tui da day", "*.jpg"))
     outside_files = glob.glob(os.path.join(base_dir, "luc nhan vat ngu*.jpg"))
@@ -38,7 +38,7 @@ def test_all_25_user_samples_detected_as_bag_full():
 
 def test_auto_detect_state_stops_on_bag_full():
     """Validates that first_found identifies bag full and stops the bot."""
-    sample_img = r"D:\ToolPT\assets\B5_TuiDay\luc nhan vat ngu ma tui day 9.jpg"
+    sample_img = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "bag_full", "luc nhan vat ngu ma tui day 9.jpg")
     if not os.path.exists(sample_img):
         pytest.skip("Sample image not present in local environment")
 

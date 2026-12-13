@@ -13,8 +13,10 @@ from bot_engine import BotEngine, BotState
 
 def test_mautim_oaihuong_matches_lavender_bite_above_threshold():
     """Verify BiteTemplateBank with mautim_oaihuong matches the lavender exclamation mark with score >= 0.90."""
-    bank = BiteTemplateBank(r"D:\ToolPT\assets\B2_DangCau\dau_cham_than", reference_scale=1.0)
-    head_roi = cv2.imread(r"D:\ToolPT\diagnostics\exact_head_roi_img5.png")
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    bank = BiteTemplateBank(os.path.join(root, "assets", "B2_DangCau", "dau_cham_than"), reference_scale=1.0)
+    head_roi = cv2.imread(os.path.join(root, "tests", "data", "exact_head_roi_img5.png"))
     assert head_roi is not None, "exact_head_roi_img5.png must exist"
 
     gray_roi = cv2.cvtColor(head_roi, cv2.COLOR_BGR2GRAY)

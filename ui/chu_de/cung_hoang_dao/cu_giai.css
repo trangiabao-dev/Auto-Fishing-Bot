@@ -1,0 +1,160 @@
+/* ================= CHỦ ĐỀ CUNG HOÀNG ĐẠO: NGUYỆT TRIỀU CỰ GIẢI ================= */
+
+[data-theme="zodiac_cancer"] {
+  --app-bg: #0b1526;
+  --app-bg-grad: linear-gradient(180deg, #10203a 0%, #0b1629 52%, #081020 100%);
+  --hero-sky: linear-gradient(164deg, #0c1934 0%, #163861 48%, #2b4c7e 82%, #4a5a92 100%);
+  --wave-back: rgba(114, 214, 255, 0.28);
+  --wave-front: rgba(188, 174, 255, 0.26);
+  --wave-sheen: rgba(235, 249, 255, 0.72);
+
+  --surface: rgba(20, 35, 62, 0.84);
+  --surface-strong: rgba(28, 49, 86, 0.94);
+  --surface-soft: rgba(13, 24, 45, 0.80);
+  --border-soft: rgba(176, 224, 255, 0.18);
+  --shadow-card: 0 6px 22px rgba(3, 9, 24, 0.45), inset 0 1px 0 rgba(214, 240, 255, 0.10);
+  --shadow-pill: 0 2px 10px rgba(3, 9, 24, 0.38);
+
+  --ink: #f1f8ff;
+  --ink-soft: #b2cde6;
+  --ink-muted: #7c9cbf;
+  --accent: #8be8ff;
+  --accent-soft: rgba(139, 232, 255, 0.18);
+  --accent-farm: #5ef0c0;
+  --accent-farm-soft: rgba(94, 240, 192, 0.18);
+
+  --brand-grad: linear-gradient(135deg, #7be6ff, #a996ff);
+  --btn-start-grad: linear-gradient(135deg, #27d6a0, #14a67b);
+  --btn-stop-grad: linear-gradient(135deg, #ff688c, #df3c66);
+  --btn-idle-bg: rgba(164, 198, 236, 0.14);
+  --btn-idle-ink: #9eb9d8;
+
+  --scroll-thumb: rgba(166, 214, 248, 0.34);
+
+  --log-blue: #8ae8ff;
+  --log-blue-bg: rgba(139, 232, 255, 0.16);
+  --log-amber: #ffe082;
+  --log-amber-bg: rgba(255, 224, 130, 0.16);
+  --log-green: #66f2c2;
+  --log-green-bg: rgba(94, 240, 192, 0.15);
+  --log-purple: #d8c2ff;
+  --log-purple-bg: rgba(202, 174, 255, 0.17);
+  --log-rose: #ff94b4;
+  --log-rose-bg: rgba(255, 132, 170, 0.16);
+}
+
+[data-theme="zodiac_cancer"] .fx-zodiac-cancer {
+  display: block;
+}
+
+.theme-opt.span-2 {
+  grid-column: 1 / -1;
+}
+
+.swatch-zodiac-cancer {
+  background: linear-gradient(135deg, #10254a 0%, #7be6ff 55%, #d6c4ff 84%, #fff3bf 100%);
+}
+
+.theme-badge-new {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 9px;
+  font-weight: 700;
+  background: var(--accent-soft);
+  color: var(--accent);
+  vertical-align: middle;
+}
+
+.cancer-tide-aurora {
+  position: absolute;
+  left: -18px;
+  top: -28px;
+  width: 265px;
+  height: 122px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(139, 232, 255, 0.32) 0%,
+    rgba(178, 156, 255, 0.20) 48%,
+    transparent 75%
+  );
+  will-change: transform, opacity;
+  animation: auroraBreathe 7.8s ease-in-out infinite;
+}
+
+.cancer-full-moon {
+  position: absolute;
+  right: 162px;
+  top: 15px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 36% 34%,
+    #ffffff 0%,
+    #e7f6ff 54%,
+    #b5dcff 86%,
+    rgba(164, 186, 255, 0.25) 100%
+  );
+  box-shadow: 0 0 20px 5px rgba(165, 224, 255, 0.48), 0 0 42px 10px rgba(176, 158, 255, 0.22);
+  will-change: transform, opacity;
+  animation: moonGlow 5.8s ease-in-out infinite;
+}
+
+.cancer-moon-ring {
+  position: absolute;
+  right: 152px;
+  top: 5px;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 1px solid rgba(224, 245, 255, 0.24);
+  will-change: transform, opacity;
+  animation: cancerRingPulse 6.4s ease-in-out infinite;
+}
+
+@keyframes cancerRingPulse {
+  0%, 100% { transform: scale(0.94); opacity: 0.32; }
+  50% { transform: scale(1.08); opacity: 0.72; }
+}
+
+.cancer-constellation {
+  position: absolute;
+  left: 14%;
+  top: 8px;
+  width: 118px;
+  height: 58px;
+  opacity: 0.65;
+  will-change: opacity;
+  animation: cancerConstPulse 5.2s ease-in-out infinite;
+}
+
+@keyframes cancerConstPulse {
+  0%, 100% { opacity: 0.42; }
+  50% { opacity: 0.88; }
+}
+
+.cancer-pearl-bubble {
+  position: absolute;
+  bottom: 8px;
+  border-radius: 50%;
+  border: 1.2px solid rgba(230, 250, 255, 0.88);
+  background: radial-gradient(
+    circle at 30% 28%,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(148, 232, 255, 0.42) 52%,
+    rgba(196, 174, 255, 0.30) 100%
+  );
+  box-shadow: 0 0 9px rgba(140, 232, 255, 0.48);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: pearlBubbleRise 6.2s ease-in-out infinite;
+}
+
+.cancer-pearl-bubble.cb1 { left: 19%; width: 7px; height: 7px; animation-delay: 0.2s; animation-duration: 5.9s; }
+.cancer-pearl-bubble.cb2 { left: 37%; width: 5px; height: 5px; animation-delay: 1.7s; animation-duration: 6.7s; }
+.cancer-pearl-bubble.cb3 { left: 53%; width: 9px; height: 9px; animation-delay: 2.8s; animation-duration: 6.1s; }
+.cancer-pearl-bubble.cb4 { left: 69%; width: 6px; height: 6px; animation-delay: 0.9s; animation-duration: 7.0s; }
+.cancer-pearl-bubble.cb5 { left: 82%; width: 7px; height: 7px; animation-delay: 3.6s; animation-duration: 5.7s; }

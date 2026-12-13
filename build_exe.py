@@ -1,7 +1,28 @@
+import json
 import os
 import sys
 import shutil
 import subprocess
+
+
+def prepare_release_config(src_config_path: str, dst_config_path: str) -> dict:
+    """Writes a sanitized distribution config.json defaulting to AUTO character & pc_keyboard."""
+    with open(src_config_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    templates = data.setdefault("templates", {})
+    templates["b2_ten_nhan_vat"] = "AUTO"
+    templates["b2_vat_neo"] = "AUTO"
+
+    fishing = data.setdefault("fishing", {})
+    fishing["selected_character"] = "__AUTO__"
+    fishing["character_locked"] = True
+    fishing["control_mode"] = "pc_keyboard"
+
+    os.makedirs(os.path.dirname(os.path.abspath(dst_config_path)), exist_ok=True)
+    with open(dst_config_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    return data
 
 def build():
     print("🚀 Bắt đầu đóng gói AutoFishingBot sang .exe (Bản tối ưu dung lượng)...")
@@ -61,7 +82,7 @@ def build():
         ignored = []
         rel_folder = os.path.relpath(folder, os.path.join(base_dir, "assets")).replace("\\", "/")
         for c in contents:
-            if c in ("raw_samples", "thong bao tui da day", "tin nhan tui da day", "__pycache__", "badges") or c.startswith(("im1_", "im2_", "user_im", "debug_", "scratch_")):
+            if c in ("raw_samples", "backup_raw", "thong bao tui da day", "tin nhan tui da day", "__pycache__", "badges") or c.startswith(("im1_", "im2_", "user_im", "debug_", "scratch_")):
                 ignored.append(c)
             elif c == "archive" and rel_folder != "B2_DangCau/vat_neo_ten":
                 ignored.append(c)
@@ -73,7 +94,7 @@ def build():
         return ignored
 
     shutil.copytree(os.path.join(base_dir, "assets"), dst_assets, ignore=ignore_junk)
-    shutil.copy2(os.path.join(base_dir, "config.json"), dst_config)
+    prepare_release_config(os.path.join(base_dir, "config.json"), dst_config)
 
     # Copy Obsidian Glass HTML/Win32 UI bundle & external Python code (for thin-shell GitHub auto-updates)
     for py_name in ("app_gui.py", "bot_engine.py"):

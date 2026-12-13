@@ -20,10 +20,9 @@ def test_auto_detect_state_prioritizes_repair_over_cast():
     ])
 
     user_img_path = r"C:\Users\ACER\.gemini\antigravity\brain\6bf98727-89dc-4060-8a7f-c4d9602d9ce2\.user_uploaded\media_1793071871176_c6f7d4d3.png"
-    if not os.path.exists(user_img_path):
-        pytest.skip("Test image not available in local environment")
-
-    frame = cv2.imread(user_img_path)
+    frame = cv2.imread(user_img_path) if os.path.exists(user_img_path) else None
+    if frame is None:
+        pytest.skip("Test image not readable in local environment")
     order = ["repair_title", "repair_btn", "done_title", "ok", "keep", "reel", "cast"]
     first = scanner.first_found(frame, order)
     assert first is not None
@@ -33,10 +32,9 @@ def test_auto_detect_state_prioritizes_repair_over_cast():
 def test_find_repair_button_color_segmentation():
     """Validates that cyan capsule repair button is detected regardless of dynamic price."""
     user_img_path = r"C:\Users\ACER\.gemini\antigravity\brain\6bf98727-89dc-4060-8a7f-c4d9602d9ce2\.user_uploaded\media_1793071871176_c6f7d4d3.png"
-    if not os.path.exists(user_img_path):
-        pytest.skip("Test image not available in local environment")
-
-    frame = cv2.imread(user_img_path)
+    frame = cv2.imread(user_img_path) if os.path.exists(user_img_path) else None
+    if frame is None:
+        pytest.skip("Test image not readable in local environment")
     engine = BotEngine({"thresholds": {"b4_sua_can": 0.70}})
     btn = engine._find_repair_button(frame)
     assert btn is not None
@@ -51,10 +49,9 @@ def test_find_repair_button_color_segmentation():
 def test_post_cast_reaction_detects_repair():
     """Validates that if repair modal pops up after casting, scanner identifies it immediately."""
     user_img_path = r"C:\Users\ACER\.gemini\antigravity\brain\6bf98727-89dc-4060-8a7f-c4d9602d9ce2\.user_uploaded\media_1793071871176_c6f7d4d3.png"
-    if not os.path.exists(user_img_path):
-        pytest.skip("Test image not available in local environment")
-
-    frame = cv2.imread(user_img_path)
+    frame = cv2.imread(user_img_path) if os.path.exists(user_img_path) else None
+    if frame is None:
+        pytest.skip("Test image not readable in local environment")
     engine = BotEngine({"thresholds": {"b4_sua_can": 0.70}})
     sc = engine.scanner.scan(frame)
     # Even if cast is in background, modal detection must trigger

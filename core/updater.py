@@ -31,6 +31,16 @@ _ALLOWED_DIRS = ("core", "ui")
 _PRESERVED_ASSET_SUBPATHS = (
     os.path.join("assets", "B2_DangCau", "vat_neo_ten", "archive").replace("\\", "/"),
 )
+_EXCLUDED_ASSET_DIRS = frozenset({
+    "backup_raw",
+    "raw_samples",
+    "thong bao tui da day",
+    "tin nhan tui da day",
+    "badges",
+    "__pycache__",
+})
+_EXCLUDED_ASSET_FILE_PREFIXES = ("im1_", "im2_", "user_im", "debug_", "scratch_")
+_EXCLUDED_ASSET_FILES = frozenset({"anh_man_hinh_bot_thay.png"})
 
 
 class GitHubUpdater:
@@ -216,6 +226,12 @@ class GitHubUpdater:
             return True
         if norm.startswith("assets/"):
             if any(norm.startswith(p + "/") for p in _PRESERVED_ASSET_SUBPATHS):
+                return False
+            parts = norm.split("/")
+            if any(seg in _EXCLUDED_ASSET_DIRS for seg in parts[1:-1]):
+                return False
+            fname = parts[-1]
+            if fname in _EXCLUDED_ASSET_FILES or fname.startswith(_EXCLUDED_ASSET_FILE_PREFIXES):
                 return False
             return True
         return False

@@ -3,7 +3,7 @@ import os
 
 img = cv2.imread(r'C:\Users\ACER\.gemini\antigravity\brain\cd2269f4-dda1-4b08-ad20-527ae7c0a4b9\.user_uploaded\media_1794404645570_c2fe9132.png')
 gray_img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-d = r'D:\ToolPT\assets\B2_DangCau\dau_cham_than'
+d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'B2_DangCau', 'dau_cham_than')
 
 scale = 1.48
 results = []

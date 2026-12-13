@@ -17,15 +17,20 @@ def test_card_pack_templates_match_user_images():
     if not (os.path.exists(p1) and os.path.exists(p2) and os.path.exists(p3)):
         pytest.skip("Test images from previous conversation not available on disk")
 
-    im1 = cv2.resize(cv2.imread(p1), (1920, 1080))
-    im2 = cv2.resize(cv2.imread(p2), (1920, 1080))
-    im3 = cv2.resize(cv2.imread(p3), (1920, 1080))
+    raw1, raw2, raw3 = cv2.imread(p1), cv2.imread(p2), cv2.imread(p3)
+    if raw1 is None or raw2 is None or raw3 is None:
+        pytest.skip("Test images from previous conversation not readable on disk")
 
+    im1 = cv2.resize(raw1, (1920, 1080))
+    im2 = cv2.resize(raw2, (1920, 1080))
+    im3 = cv2.resize(raw3, (1920, 1080))
+
+    b6_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "B6_GoiThe")
     scanner = RegionScanner([
-        ScanTarget("card_open",   r"D:\ToolPT\assets\B6_GoiThe\btn_mo.png",       (0.70, 0.65, 0.98, 0.95), 0.70),
-        ScanTarget("card_prompt", r"D:\ToolPT\assets\B6_GoiThe\prompt_space.png", (0.35, 0.85, 0.65, 1.00), 0.70),
-        ScanTarget("card_title",  r"D:\ToolPT\assets\B6_GoiThe\title_ketqua.png", (0.35, 0.08, 0.65, 0.28), 0.70),
-        ScanTarget("card_ok",     r"D:\ToolPT\assets\B6_GoiThe\btn_ok_card.png",  (0.38, 0.68, 0.62, 0.92), 0.70),
+        ScanTarget("card_open",   os.path.join(b6_dir, "btn_mo.png"),       (0.70, 0.65, 0.98, 0.95), 0.70),
+        ScanTarget("card_prompt", os.path.join(b6_dir, "prompt_space.png"), (0.35, 0.85, 0.65, 1.00), 0.70),
+        ScanTarget("card_title",  os.path.join(b6_dir, "title_ketqua.png"), (0.35, 0.08, 0.65, 0.28), 0.70),
+        ScanTarget("card_ok",     os.path.join(b6_dir, "btn_ok_card.png"),  (0.38, 0.68, 0.62, 0.92), 0.70),
     ])
 
     hit1 = scanner.scan(im1, names=["card_open"])["card_open"]
@@ -47,12 +52,13 @@ def test_card_pack_templates_match_user_images():
 
 def test_auto_detect_state_transitions_to_stage3_on_card_pack():
     """Verify that _auto_detect_state transitions to STAGE_3 when card pack elements are detected."""
+    b6_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "B6_GoiThe")
     config = {
         "templates": {
-            "b6_btn_mo": r"D:\ToolPT\assets\B6_GoiThe\btn_mo.png",
-            "b6_prompt_space": r"D:\ToolPT\assets\B6_GoiThe\prompt_space.png",
-            "b6_title_ketqua": r"D:\ToolPT\assets\B6_GoiThe\title_ketqua.png",
-            "b6_btn_ok": r"D:\ToolPT\assets\B6_GoiThe\btn_ok_card.png"
+            "b6_btn_mo": os.path.join(b6_dir, "btn_mo.png"),
+            "b6_prompt_space": os.path.join(b6_dir, "prompt_space.png"),
+            "b6_title_ketqua": os.path.join(b6_dir, "title_ketqua.png"),
+            "b6_btn_ok": os.path.join(b6_dir, "btn_ok_card.png"),
         },
         "thresholds": {"b6_goi_the": 0.70}
     }
@@ -61,6 +67,21 @@ def test_auto_detect_state_transitions_to_stage3_on_card_pack():
     engine.scanner = MagicMock()
 
     card_open_hit = MagicMock(found=True, score=0.99, template="btn_mo.png")
+    empty_hit = MagicMock(found=False, score=0.0)
+    engine.scanner.scan.return_value = {
+        "bag_toast": empty_hit,
+        "bag_speech": empty_hit,
+        "repair_title": empty_hit,
+        "done_title": empty_hit,
+        "ok": empty_hit,
+        "keep": empty_hit,
+        "reel": empty_hit,
+        "cast": empty_hit,
+        "card_open": card_open_hit,
+        "card_ok": empty_hit,
+        "card_title": empty_hit,
+        "card_prompt": empty_hit,
+    }
     engine.scanner.first_found.return_value = ("card_open", card_open_hit)
     engine.capturer.capture.return_value = (np.zeros((1080, 1920, 3), dtype=np.uint8), (0, 0))
 
@@ -70,12 +91,13 @@ def test_auto_detect_state_transitions_to_stage3_on_card_pack():
 
 def test_stage3_clicks_open_and_presses_space_on_prompts():
     """Verify that STAGE_3 clicks 'MỞ' and presses Space for card prompts and results."""
+    b6_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "B6_GoiThe")
     config = {
         "templates": {
-            "b6_btn_mo": r"D:\ToolPT\assets\B6_GoiThe\btn_mo.png",
-            "b6_prompt_space": r"D:\ToolPT\assets\B6_GoiThe\prompt_space.png",
-            "b6_title_ketqua": r"D:\ToolPT\assets\B6_GoiThe\title_ketqua.png",
-            "b6_btn_ok": r"D:\ToolPT\assets\B6_GoiThe\btn_ok_card.png"
+            "b6_btn_mo": os.path.join(b6_dir, "btn_mo.png"),
+            "b6_prompt_space": os.path.join(b6_dir, "prompt_space.png"),
+            "b6_title_ketqua": os.path.join(b6_dir, "title_ketqua.png"),
+            "b6_btn_ok": os.path.join(b6_dir, "btn_ok_card.png"),
         },
         "thresholds": {"b6_goi_the": 0.70}
     }

@@ -37,15 +37,93 @@ os.chdir(BASE_DIR)
 EXPANDED_SIZE: Tuple[int, int] = (430, 525)
 MINI_SIZE: Tuple[int, int] = (430, 228)
 
-VALID_UI_THEMES = {
-    "firefly",
-    "sunset",
-    "pearl",
-    "sakura_night",
-    "moon_smoke",
-    "lavender_mist",
-}
+def _discover_ui_themes() -> set:
+    """Auto-discovers theme IDs from all CSS files under ui/chu_de/ recursively."""
+    base = {
+        "firefly",
+        "sunset",
+        "pearl",
+        "sakura_night",
+        "moon_smoke",
+        "lavender_mist",
+        "zodiac_cancer",
+    }
+    themes_dir = os.path.join(BASE_DIR, "ui", "chu_de")
+    if os.path.isdir(themes_dir):
+        for root_dir, _, files in os.walk(themes_dir):
+            for fname in files:
+                if fname.endswith(".css"):
+                    fpath = os.path.join(root_dir, fname)
+                    try:
+                        with open(fpath, "r", encoding="utf-8") as f:
+                            content = f.read()
+                        for m in re.finditer(r'\[data-theme=["\']([a-z0-9_]+)["\']\]', content):
+                            base.add(m.group(1))
+                    except Exception:
+                        pass
+    return base
+
+
+VALID_UI_THEMES = _discover_ui_themes()
 VALID_UI_LOGSTYLES = {"dot", "editorial", "glass"}
+
+
+def _discover_ui_mascots() -> set:
+    """Auto-discovers registered mascot IDs from all JS files under ui/pet/ recursively."""
+    base = {
+        "auto",
+        "dragon",
+        "seelie",
+        "crane",
+        "lantern_spirit",
+        "jellyfish",
+        "koi",
+        "kitsune",
+        "sakura_bunny",
+        "smoke_cat",
+        "luna_moth",
+        "moon_owl",
+        "cloud_panda",
+        "star_sheep",
+        "electro_cloud",
+        "zodiac_cancer",
+        "zodiac_libra",
+    }
+    pets_dir = os.path.join(BASE_DIR, "ui", "pet")
+    if os.path.isdir(pets_dir):
+        for root_dir, _, files in os.walk(pets_dir):
+            for fname in files:
+                if fname.endswith(".js"):
+                    fpath = os.path.join(root_dir, fname)
+                    try:
+                        with open(fpath, "r", encoding="utf-8") as f:
+                            content = f.read()
+                        for m in re.finditer(r'id:\s*["\']([a-z0-9_]+)["\']', content):
+                            base.add(m.group(1))
+                    except Exception:
+                        pass
+    return base
+
+
+VALID_UI_MASCOTS = _discover_ui_mascots()
+VALID_FACE_SLOT_IDS = ("custom_1", "custom_2", "custom_3")
+
+
+def _sanitize_face_config(raw: Any) -> Dict[str, Any]:
+    """Normalizes mascot face configuration, keeping activeSlot and custom_1..3 slots valid."""
+    out: Dict[str, Any] = {"activeSlot": "default", "slots": {}}
+    if not isinstance(raw, dict):
+        return out
+    raw_slots = raw.get("slots")
+    if isinstance(raw_slots, dict):
+        for sid in VALID_FACE_SLOT_IDS:
+            slot_val = raw_slots.get(sid)
+            if isinstance(slot_val, dict):
+                out["slots"][sid] = slot_val
+    act = raw.get("activeSlot")
+    if act == "default" or (isinstance(act, str) and act in out["slots"]):
+        out["activeSlot"] = act
+    return out
 
 
 def load_config(config_path: str = "config.json") -> dict:
@@ -135,6 +213,10 @@ class BotAppController:
         self.ui_logstyle: str = saved_logstyle if saved_logstyle in VALID_UI_LOGSTYLES else "dot"
         self.farm_log_hidden: bool = bool(ui_cfg.get("farm_log_hidden", False))
         self.ui_mascots: bool = bool(ui_cfg.get("mascots", True))
+        saved_mascot_id = str(ui_cfg.get("mascot_id", "auto"))
+        self.ui_mascot_id: str = saved_mascot_id if saved_mascot_id in VALID_UI_MASCOTS else "auto"
+        self.ui_mascot_tint: bool = bool(ui_cfg.get("mascot_tint", False))
+        self.ui_face_config: Dict[str, Any] = _sanitize_face_config(ui_cfg.get("face_config"))
 
         self.active_mode: str = "FISHING"
         self.is_mini: bool = False
@@ -299,6 +381,9 @@ class BotAppController:
             "ui_logstyle": self.ui_logstyle,
             "farm_log_hidden": self.farm_log_hidden,
             "ui_mascots": self.ui_mascots,
+            "ui_mascot_id": self.ui_mascot_id,
+            "ui_mascot_tint": self.ui_mascot_tint,
+            "ui_face_config": self.ui_face_config,
             "active_mode": self.active_mode,
             "is_mini": self.is_mini,
             "is_topmost": self.is_topmost,
@@ -326,8 +411,11 @@ class BotAppController:
         logstyle: Optional[str] = None,
         farm_log_hidden: Optional[bool] = None,
         mascots: Optional[bool] = None,
+        mascot_id: Optional[str] = None,
+        mascot_tint: Optional[bool] = None,
+        face_config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """Persists UI theme, log typography, farm log visibility, and mascot FX into config.json."""
+        """Persists UI theme, log typography, farm log visibility, mascot, and face prefs into config.json."""
         if theme in VALID_UI_THEMES:
             self.ui_theme = str(theme)
         if logstyle in VALID_UI_LOGSTYLES:
@@ -336,6 +424,12 @@ class BotAppController:
             self.farm_log_hidden = farm_log_hidden
         if isinstance(mascots, bool):
             self.ui_mascots = mascots
+        if mascot_id in VALID_UI_MASCOTS:
+            self.ui_mascot_id = str(mascot_id)
+        if isinstance(mascot_tint, bool):
+            self.ui_mascot_tint = mascot_tint
+        if isinstance(face_config, dict):
+            self.ui_face_config = _sanitize_face_config(face_config)
 
         if "ui" not in self.config or not isinstance(self.config["ui"], dict):
             self.config["ui"] = {}
@@ -343,6 +437,9 @@ class BotAppController:
         self.config["ui"]["logstyle"] = self.ui_logstyle
         self.config["ui"]["farm_log_hidden"] = self.farm_log_hidden
         self.config["ui"]["mascots"] = self.ui_mascots
+        self.config["ui"]["mascot_id"] = self.ui_mascot_id
+        self.config["ui"]["mascot_tint"] = self.ui_mascot_tint
+        self.config["ui"]["face_config"] = self.ui_face_config
         save_config(self.config, self.config_path)
         return {
             "ok": True,
@@ -350,6 +447,9 @@ class BotAppController:
             "ui_logstyle": self.ui_logstyle,
             "farm_log_hidden": self.farm_log_hidden,
             "ui_mascots": self.ui_mascots,
+            "ui_mascot_id": self.ui_mascot_id,
+            "ui_mascot_tint": self.ui_mascot_tint,
+            "ui_face_config": self.ui_face_config,
         }
 
     def poll_events(self) -> List[Dict[str, Any]]:
@@ -980,27 +1080,42 @@ class AutoFishingApp:
             on_resize=self._resize_window,
             on_topmost=self._set_topmost,
             on_opacity=self._set_opacity,
-            on_minimize=self.window.minimize,
-            on_close=self.window.destroy,
+            on_minimize=self._minimize_window,
+            on_close=self._close_window,
             on_hide=self._hide_window,
             on_show=self._show_window,
         )
 
+    def _dispatch_window_action(self, fn: Callable[[], None], delay: float = 0.03) -> None:
+        """Runs WinForms window calls off the JS-API IPC callback to prevent WebView2 STA deadlock."""
+        def _runner() -> None:
+            try:
+                fn()
+            except Exception:
+                pass
+
+        t = threading.Timer(delay, _runner)
+        t.daemon = True
+        t.start()
+
+    def _minimize_window(self) -> None:
+        self._dispatch_window_action(self.window.minimize)
+
+    def _close_window(self) -> None:
+        self._dispatch_window_action(self.window.destroy, delay=0.05)
+
     def _hide_window(self) -> None:
-        try:
-            self.window.hide()
-        except Exception:
-            pass
+        self._dispatch_window_action(self.window.hide)
 
     def _show_window(self) -> None:
-        try:
+        def _do_show() -> None:
             self.window.show()
             hwnd = self._ensure_hwnd()
             if hwnd:
                 apply_windows11_rounded_corners(hwnd)
                 set_window_topmost(hwnd, self.controller.is_topmost)
-        except Exception:
-            pass
+
+        self._dispatch_window_action(_do_show)
 
     def _ensure_hwnd(self) -> Optional[int]:
         if not self.hwnd:
@@ -1017,35 +1132,52 @@ class AutoFishingApp:
         self.controller.shutdown()
 
     def _resize_window(self, w: int, h: int) -> None:
-        try:
-            self.window.resize(w, h)
-        except Exception:
-            pass
+        self._dispatch_window_action(lambda: self.window.resize(w, h))
 
     def _set_topmost(self, topmost: bool) -> None:
-        hwnd = self._ensure_hwnd()
-        if hwnd:
-            set_window_topmost(hwnd, topmost)
-        else:
-            try:
+        def _do_topmost() -> None:
+            hwnd = self._ensure_hwnd()
+            if hwnd:
+                set_window_topmost(hwnd, topmost)
+            else:
                 self.window.on_top = topmost
-            except Exception:
-                pass
+
+        self._dispatch_window_action(_do_topmost, delay=0.01)
 
     def _set_opacity(self, alpha: float) -> None:
-        hwnd = self._ensure_hwnd()
-        if hwnd:
-            set_window_opacity(hwnd, alpha)
+        def _do_opacity() -> None:
+            hwnd = self._ensure_hwnd()
+            if hwnd:
+                set_window_opacity(hwnd, alpha)
+
+        self._dispatch_window_action(_do_opacity, delay=0.01)
 
     def run(self) -> None:
         import webview
 
+        # Prevent Edge WebView2 from freezing frameless windows when minimized or occluded
+        os.environ.setdefault(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "--disable-features=CalculateNativeWinOcclusion --disable-renderer-backgrounding",
+        )
+
         storage_dir = os.path.join(BASE_DIR, ".webview2_cache")
+        _clear_webview2_http_cache(storage_dir)
         try:
             os.makedirs(storage_dir, exist_ok=True)
             webview.start(gui="edgechromium", debug=False, private_mode=False, storage_path=storage_dir)
         except TypeError:
             webview.start(gui="edgechromium", debug=False)
+
+def _clear_webview2_http_cache(storage_dir: str) -> None:
+    """Clears Edge WebView2 disk/code cache on startup while preserving Local Storage."""
+    import shutil
+
+    default_profile = os.path.join(storage_dir, "EBWebView", "Default")
+    for sub in ("Cache", "Code Cache"):
+        target = os.path.join(default_profile, sub)
+        if os.path.isdir(target):
+            shutil.rmtree(target, ignore_errors=True)
 
 
 def main() -> None:

@@ -165,3 +165,85 @@ def test_controller_updater_api_and_event(tmp_path, monkeypatch):
         assert any(ev["type"] == "update_available" and ev["short_sha"] == "deadbee" for ev in events)
     finally:
         ctrl.shutdown()
+
+
+def test_updater_skips_junk_and_backup_assets(tmp_path, monkeypatch):
+    from core.updater import GitHubUpdater
+
+    updater = GitHubUpdater(base_dir=str(tmp_path))
+    updater.set_token("ghp_valid")
+
+    buf = io.BytesIO()
+    prefix = "trangiabao-dev-Auto-Fishing-Bot-def5678"
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        # Must be skipped
+        zf.writestr(f"{prefix}/assets/B2_DangCau/dau_cham_than/backup_raw/chamthan_hong.png", b"JUNK")
+        zf.writestr(f"{prefix}/assets/B5_TuiDay/raw_samples/1.jpg", b"JUNK")
+        zf.writestr(f"{prefix}/assets/B5_TuiDay/thong bao tui da day/1.jpg", b"JUNK")
+        zf.writestr(f"{prefix}/assets/B5_TuiDay/tin nhan tui da day/1.jpg", b"JUNK")
+        zf.writestr(f"{prefix}/assets/B2_DangCau/vat_neo_ten/archive/badges/mumyua_badge.png", b"JUNK")
+        zf.writestr(f"{prefix}/assets/anh_man_hinh_bot_thay.png", b"JUNK")
+        zf.writestr(f"{prefix}/assets/debug_test.png", b"JUNK")
+        zf.writestr(f"{prefix}/assets/B1_QuangCan/scratch_crop.png", b"JUNK")
+        # Must be applied
+        zf.writestr(f"{prefix}/assets/B1_QuangCan/inner_phao_cau.png", b"OK_B1")
+        zf.writestr(f"{prefix}/assets/B5_TuiDay/toast_tui_day.png", b"OK_B5")
+        zf.writestr(f"{prefix}/assets/farm/prompt_space_cyan.png", b"OK_FARM")
+        zf.writestr(f"{prefix}/assets/HUONG_DAN_ANH.txt", b"OK_DOC")
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=30.0: _FakeResponse(buf.getvalue()))
+    res = updater.apply_update(target_sha="def5678")
+    assert res["ok"] is True
+
+    assert not (tmp_path / "assets" / "B2_DangCau" / "dau_cham_than" / "backup_raw" / "chamthan_hong.png").exists()
+    assert not (tmp_path / "assets" / "B5_TuiDay" / "raw_samples" / "1.jpg").exists()
+    assert not (tmp_path / "assets" / "B5_TuiDay" / "thong bao tui da day" / "1.jpg").exists()
+    assert not (tmp_path / "assets" / "B5_TuiDay" / "tin nhan tui da day" / "1.jpg").exists()
+    assert not (tmp_path / "assets" / "B2_DangCau" / "vat_neo_ten" / "archive" / "badges" / "mumyua_badge.png").exists()
+    assert not (tmp_path / "assets" / "anh_man_hinh_bot_thay.png").exists()
+    assert not (tmp_path / "assets" / "debug_test.png").exists()
+    assert not (tmp_path / "assets" / "B1_QuangCan" / "scratch_crop.png").exists()
+
+    assert (tmp_path / "assets" / "B1_QuangCan" / "inner_phao_cau.png").read_bytes() == b"OK_B1"
+    assert (tmp_path / "assets" / "B5_TuiDay" / "toast_tui_day.png").read_bytes() == b"OK_B5"
+    assert (tmp_path / "assets" / "farm" / "prompt_space_cyan.png").read_bytes() == b"OK_FARM"
+    assert (tmp_path / "assets" / "HUONG_DAN_ANH.txt").read_bytes() == b"OK_DOC"
+
+
+def test_prepare_release_config_resets_personal_character_to_auto(tmp_path):
+    from build_exe import prepare_release_config
+
+    src_cfg = tmp_path / "src_config.json"
+    dst_cfg = tmp_path / "dst_config.json"
+    personal = {
+        "templates": {
+            "b1_quang_can": "assets/B1_QuangCan",
+            "b2_vat_neo": "assets/B2_DangCau/vat_neo_ten/archive/columbinaa.png",
+            "b2_ten_nhan_vat": "assets/B2_DangCau/vat_neo_ten/archive/columbinaa.png",
+        },
+        "thresholds": {"b2_cham_than": 0.72},
+        "bite_detector": {"mode": "either"},
+        "fishing": {
+            "selected_character": "columbinaa.png",
+            "character_locked": False,
+            "control_mode": "emulator_click",
+        },
+        "ui": {"theme": "moon_smoke", "mascot_id": "electro_cloud"},
+    }
+    src_cfg.write_text(json.dumps(personal, indent=2), encoding="utf-8")
+
+    out = prepare_release_config(str(src_cfg), str(dst_cfg))
+    loaded_dst = json.loads(dst_cfg.read_text(encoding="utf-8"))
+    loaded_src = json.loads(src_cfg.read_text(encoding="utf-8"))
+
+    assert out == loaded_dst
+    assert loaded_dst["fishing"]["selected_character"] == "__AUTO__"
+    assert loaded_dst["fishing"]["character_locked"] is True
+    assert loaded_dst["fishing"]["control_mode"] == "pc_keyboard"
+    assert loaded_dst["templates"]["b2_ten_nhan_vat"] == "AUTO"
+    assert loaded_dst["templates"]["b2_vat_neo"] == "AUTO"
+    assert loaded_dst["thresholds"]["b2_cham_than"] == 0.72
+    assert loaded_dst["bite_detector"]["mode"] == "either"
+    assert loaded_dst["ui"]["mascot_id"] == "electro_cloud"
+    # Source config must NOT be mutated
+    assert loaded_src["fishing"]["selected_character"] == "columbinaa.png"

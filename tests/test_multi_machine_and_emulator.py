@@ -21,7 +21,7 @@ def _render_plate(text="MinhPro99", scale=1.0, green=(0, 255, 0), bg=(40, 60, 90
 
 def test_oversized_templates_plastique_and_teffiny_detect_at_1x_scale():
     """Oversized templates like plastique.png (text_h=58) and teffiny.png (text_h=29) must normalize to canonical 1x scale."""
-    archive_dir = r"D:\ToolPT\assets\B2_DangCau\vat_neo_ten\archive"
+    archive_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "B2_DangCau", "vat_neo_ten", "archive")
     for fname, raw_th in (("plastique.png", 58.0), ("teffiny.png", 29.0)):
         tpl_path = os.path.join(archive_dir, fname)
         if not os.path.exists(tpl_path):
@@ -145,7 +145,7 @@ def test_bag_full_guard_rejects_flat_white_or_dark_false_positive():
     assert ok_white is False
 
     # Genuine sample still accepted
-    sample_img = r"D:\ToolPT\assets\B5_TuiDay\luc nhan vat ngu ma tui day 9.jpg"
+    sample_img = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "bag_full", "luc nhan vat ngu ma tui day 9.jpg")
     if os.path.exists(sample_img):
         real_f = cv2.imread(sample_img)
         hits = engine.scanner.scan(real_f)

@@ -139,13 +139,14 @@ def test_keep_region_excludes_share_button(tmp_path):
 
 def test_reel_detection_on_stuck_frame_100232():
     import os
-    p = os.path.join(r"D:\ToolPT", "corpus", "stuck", "100232.jpg")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    p = os.path.join(root, "corpus", "stuck", "100232.jpg")
     if not os.path.isfile(p):
         pytest.skip("Corpus stuck image 100232.jpg not present")
     img = cv2.imread(p)
     assert img is not None
     scanner = RegionScanner([
-        ScanTarget("reel", os.path.join(r"D:\ToolPT", "assets", "B2_DangCau"), (0.65, 0.55, 1.00, 1.00), 0.65)
+        ScanTarget("reel", os.path.join(root, "assets", "B2_DangCau"), (0.65, 0.55, 1.00, 1.00), 0.65)
     ])
     hit = scanner.scan(img)["reel"]
     assert hit.found is True
@@ -156,12 +157,13 @@ def test_reel_detection_on_stuck_frame_100232():
 def test_template_matcher_match_on_directory():
     import os
     from core.detector import TemplateMatcher
-    p = os.path.join(r"D:\ToolPT", "corpus", "stuck", "100232.jpg")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    p = os.path.join(root, "corpus", "stuck", "100232.jpg")
     if not os.path.isfile(p):
         pytest.skip("Corpus stuck image 100232.jpg not present")
     img = cv2.imread(p)
     matcher = TemplateMatcher()
-    b2_dir = os.path.join(r"D:\ToolPT", "assets", "B2_DangCau")
+    b2_dir = os.path.join(root, "assets", "B2_DangCau")
     res = matcher.match(img, b2_dir, threshold=0.65, multi_scale=False)
     assert res.found is True
     assert res.confidence >= 0.90

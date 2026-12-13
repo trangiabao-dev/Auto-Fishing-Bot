@@ -6,7 +6,7 @@ from core.farm_config_manager import FarmConfigManager, FruitRule
 
 
 def test_digit_reader_parses_all_10_cards_from_b8():
-    b8_path = r"D:\ToolPT\tests\fixtures\farm\B8.jpg"
+    b8_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "farm", "B8.jpg")
     assert os.path.exists(b8_path), "B8.jpg must exist in assets/farm/thu_hoach"
 
     reader = DigitReader()

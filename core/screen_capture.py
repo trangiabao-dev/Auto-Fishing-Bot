@@ -16,7 +16,7 @@ except Exception:
 
 
 _EMULATOR_BLACKLIST = (
-    "antigravity", "vision bot", "toolpt", "auto fishing bot",
+    "antigravity", "vision bot", "toolpt", "auto fishing bot", "auto-fishing-bot",
     "chrome", "firefox", "edge", "visual studio", "code", "github",
     "discord", "explorer", "notepad",
 )

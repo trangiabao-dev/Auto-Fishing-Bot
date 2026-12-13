@@ -1,3 +1,4 @@
+import os
 import json
 from unittest.mock import MagicMock
 
@@ -11,7 +12,7 @@ from core.hotkey_manager import HotkeyManager
 
 
 def _make_b4_frame(checked: bool) -> np.ndarray:
-    b4 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B4.jpg")
+    b4 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B4.jpg'))
     frame = np.full((1080, 1920, 3), 220, dtype=np.uint8)
     frame[720 : 720 + b4.shape[0], 180 : 180 + b4.shape[1]] = b4
     if checked:
@@ -60,9 +61,9 @@ def test_step_setup_filter_toggles_dot_bien_checkbox_both_ways(tmp_path):
     mgr = FarmConfigManager(config_path=str(tmp_path / "cfg.json"))
     eng = FarmEngine(config_manager=mgr, capturer=MagicMock(), input_sim=MagicMock())
 
-    b5 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B5.jpg")
-    b6 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\item_hat_de.png")
-    b7 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B7.jpg")
+    b5 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B5.jpg'))
+    b6 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'item_hat_de.png'))
+    b7 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B7.jpg'))
 
     f_b5 = np.full((1080, 1920, 3), 220, dtype=np.uint8)
     f_b5[150 : 150 + b5.shape[0], 150 : 150 + b5.shape[1]] = b5
@@ -101,10 +102,10 @@ def test_step_setup_multi_filter_deselects_other_fruits_and_unchecks_dot_bien(tm
     mgr = FarmConfigManager(config_path=str(tmp_path / "cfg.json"))
     eng = FarmEngine(config_manager=mgr, capturer=MagicMock(), input_sim=MagicMock())
 
-    b5 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B5.jpg")
-    b_hd = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\item_hat_de.png")
-    b_xoai = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\item_xoai.png")
-    b7 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B7.jpg")
+    b5 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B5.jpg'))
+    b_hd = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'item_hat_de.png'))
+    b_xoai = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'item_xoai.png'))
+    b7 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B7.jpg'))
 
     f_open = _make_b4_frame(checked=True)
     f_open[880 : 880 + b7.shape[0], 800 : 800 + b7.shape[1]] = b7

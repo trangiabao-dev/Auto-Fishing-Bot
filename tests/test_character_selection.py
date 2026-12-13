@@ -29,8 +29,9 @@ def test_get_available_characters_filters_subdirs_and_badges(tmp_path):
 
 
 def test_plate_locator_single_template_isolation():
-    col_path = r"D:\ToolPT\assets\B2_DangCau\vat_neo_ten\archive\columbinaa.png"
-    tef_path = r"D:\ToolPT\assets\B2_DangCau\vat_neo_ten\archive\teffiny.png"
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    col_path = os.path.join(root, "assets", "B2_DangCau", "vat_neo_ten", "archive", "columbinaa.png")
+    tef_path = os.path.join(root, "assets", "B2_DangCau", "vat_neo_ten", "archive", "teffiny.png")
     if not (os.path.exists(col_path) and os.path.exists(tef_path)):
         pytest.skip("Template files not present")
 
@@ -57,7 +58,7 @@ def test_plate_locator_single_template_isolation():
 
 
 def test_plate_locator_sleepy_template():
-    sleepy_path = r"D:\ToolPT\assets\B2_DangCau\vat_neo_ten\sleepy.png"
+    sleepy_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "B2_DangCau", "vat_neo_ten", "sleepy.png")
     assert os.path.exists(sleepy_path), "sleepy.png template must exist"
 
     img_sleepy = cv2.imread(sleepy_path)

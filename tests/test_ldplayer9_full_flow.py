@@ -41,7 +41,7 @@ def test_mobile_bottom_chat_bar_does_not_hijack_plate_locator():
 
 def test_region_scanner_matches_135pct_mobile_buttons_and_left_shifted_keep():
     """RegionScanner in emulator_mode must match 1.35x scaled Android buttons and keep at x0=0.64."""
-    base_dir = r"D:\ToolPT"
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     cast_tpl = cv2.imread(os.path.join(base_dir, "assets", "B1_QuangCan", "inner_phao_cau_dark.png"))
     reel_tpl = cv2.imread(os.path.join(base_dir, "assets", "B2_DangCau", "inner_giat_can.png"))
     keep_tpl = cv2.imread(os.path.join(base_dir, "assets", "B3_BaoQuan", "baoquan_1080p.jpg"))
@@ -124,7 +124,7 @@ def test_real_ldplayer9_uploaded_screenshots_end_to_end():
         pytest.skip("Real LDPlayer 9 reference screenshots not present on this machine")
 
     import json
-    with open(r"D:\ToolPT\config.json", "r", encoding="utf-8") as f:
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json"), "r", encoding="utf-8") as f:
         cfg = json.load(f)
     cfg.setdefault("fishing", {})["control_mode"] = "emulator_click"
     eng = BotEngine(cfg)
@@ -287,13 +287,14 @@ def test_region_scanner_emulator_8_targets_fast_under_80ms_and_excludes_right_si
     import json
     import time
 
-    with open(r"D:\ToolPT\config.json", "r", encoding="utf-8") as f:
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "config.json"), "r", encoding="utf-8") as f:
         cfg = json.load(f)
     cfg.setdefault("fishing", {})["control_mode"] = "emulator_click"
     eng = BotEngine(cfg)
 
     frame = np.full((1080, 1920, 3), 80, dtype=np.uint8)
-    reel_tpl = cv2.imread(r"D:\ToolPT\assets\B2_DangCau\inner_giat_can.png")
+    reel_tpl = cv2.imread(os.path.join(root, "assets", "B2_DangCau", "inner_giat_can.png"))
     assert reel_tpl is not None
     # Place decoy in rightmost 4.5% sidebar (x=1825..1915, outside x1=0.955 * 1920 = 1833)
     rh, rw = reel_tpl.shape[:2]

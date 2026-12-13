@@ -27,15 +27,15 @@ def farm_engine(tmp_path):
 
 
 def test_farm_engine_detects_bag_full_toast(farm_engine):
-    toast_screen = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\khung anh vi du cho thong bao day tui.jpg")
-    clean_screen = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    toast_screen = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'khung anh vi du cho thong bao day tui.jpg'))
+    clean_screen = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
 
     assert farm_engine.is_bag_full(toast_screen) is True
     assert farm_engine.is_bag_full(clean_screen) is False
 
 
 def test_farm_engine_harvest_round_clicks_only_eligible_cards(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     farm_engine.capturer.capture.return_value = (b8, (0, 0))
 
     # In B8: weights are 5.08, 4.98, 4.86, 4.75, 4.46, 4.02, 1.06, 1.03...
@@ -58,11 +58,11 @@ def test_farm_engine_harvest_round_clicks_only_eligible_cards(farm_engine):
 
 def test_farm_engine_sell_cycle_executes_all_steps(farm_engine):
     # Mock capture returning appropriate frames for each sell step
-    f_shop = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\anh tong the man hinh luc ban.jpg")
-    f_b3 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\khung hinh anh ban.jpg")
-    f_b4 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\khung hinh anh ban B4.jpg")
-    f_b5 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\khung hinh anh ban B5.jpg")
-    f_b6 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\khung hinh anh ban B6.jpg")
+    f_shop = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'anh tong the man hinh luc ban.jpg'))
+    f_b3 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'khung hinh anh ban.jpg'))
+    f_b4 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'khung hinh anh ban B4.jpg'))
+    f_b5 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'khung hinh anh ban B5.jpg'))
+    f_b6 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'khung hinh anh ban B6.jpg'))
 
     # Sequence of frames captured during step_sell_cycle
     frames = [f_b3, f_shop, f_b3, f_b3, f_b4, f_b5, f_b6, f_b3]
@@ -84,16 +84,16 @@ def test_farm_engine_sell_cycle_executes_all_steps(farm_engine):
 
 
 def test_farm_engine_detects_empty_filter(farm_engine):
-    empty_screen = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\man_hinh_het_trai.png")
+    empty_screen = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'man_hinh_het_trai.png'))
     empty_1080 = cv2.resize(empty_screen, (1920, 1080))
-    clean_screen = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    clean_screen = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
 
     assert farm_engine.is_filter_empty(empty_1080) is True
     assert farm_engine.is_filter_empty(clean_screen) is False
 
 
 def test_farm_engine_fast_harvest_round_clicks_cards(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     harvested, should_scroll = farm_engine.execute_fast_harvest_round(b8)
     assert harvested is True
     assert should_scroll is False
@@ -102,7 +102,7 @@ def test_farm_engine_fast_harvest_round_clicks_cards(farm_engine):
 
 
 def test_farm_engine_step_open_harvest_window_detects_already_open(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     res = farm_engine.step_open_harvest_window(b8)
     assert res is True
     # Should not click anything because harvest window is already open
@@ -110,9 +110,9 @@ def test_farm_engine_step_open_harvest_window_detects_already_open(farm_engine):
 
 
 def test_farm_engine_step_open_harvest_window_executes_b1_b2_sequence(farm_engine):
-    b1_tpl = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B1.png")
-    b2_tpl = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B2.png")
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b1_tpl = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B1.png'))
+    b2_tpl = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B2.png'))
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
 
     # Synthetic 1080p frame with B1 pasted in HUD interaction zone (X >= 0.40W)
     f_b1 = np.zeros((1080, 1920, 3), dtype=np.uint8)
@@ -140,10 +140,10 @@ def test_farm_engine_step_open_harvest_window_executes_b1_b2_sequence(farm_engin
 
 
 def test_farm_engine_step_open_harvest_window_skips_b1_when_oliver_basket_visible(farm_engine):
-    oliver_tpl = cv2.imread(r"D:\ToolPT\assets\farm\ban\B1.jpg")
-    b1_tpl = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B1.png")
-    b2_tpl = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B2.png")
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    oliver_tpl = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'ban', 'B1.jpg'))
+    b1_tpl = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B1.png'))
+    b2_tpl = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B2.png'))
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
 
     # Frame with Oliver basket (Hình 1), HUD Bán (Hình 2), and HUD Thu hoạch (Hình 3)
     frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
@@ -168,11 +168,11 @@ def test_farm_engine_step_open_harvest_window_skips_b1_when_oliver_basket_visibl
 
 
 def test_farm_engine_step_setup_filter_wide_random_click(farm_engine):
-    b3 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B3.jpg")
-    b4 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B4.jpg")
-    b5 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B5.jpg")
-    b6 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\item_hat_de.png")
-    b7 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B7.jpg")
+    b3 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B3.jpg'))
+    b4 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B4.jpg'))
+    b5 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B5.jpg'))
+    b6 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'item_hat_de.png'))
+    b7 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B7.jpg'))
 
     f_b3 = np.zeros((1080, 1920, 3), dtype=np.uint8)
     f_b3[50:50+b3.shape[0], 50:50+b3.shape[1]] = b3
@@ -207,7 +207,7 @@ def test_farm_engine_step_setup_filter_wide_random_click(farm_engine):
 
 
 def test_farm_engine_fixed_point_persists_across_rounds(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     farm_engine.capturer.capture.return_value = (b8, (0, 0))
 
     clicks = []
@@ -230,7 +230,7 @@ def test_farm_engine_fixed_point_persists_across_rounds(farm_engine):
 
 
 def test_farm_engine_fixed_point_resets_on_white_space_and_re_randomizes(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     farm_engine.capturer.capture.return_value = (b8, (0, 0))
 
     clicks = []
@@ -254,7 +254,7 @@ def test_farm_engine_fixed_point_resets_on_white_space_and_re_randomizes(farm_en
 
 
 def test_farm_engine_fixed_point_vetoes_and_resets_on_heavy_crop(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     cards = farm_engine.digit_reader.scan_cards(b8)
     heavy_card = [c for c in cards if c.weight >= 3.0][0]
 
@@ -275,7 +275,7 @@ def test_farm_engine_fixed_point_vetoes_and_resets_on_heavy_crop(farm_engine):
 
 
 def test_farm_engine_row4_cards_are_not_clipped_at_bottom():
-    img_path = r"D:\ToolPT\tests\fixtures\farm\bang_thu_hoach_day.png"
+    img_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'bang_thu_hoach_day.png')
     frame = cv2.imread(img_path)
     frame_1080 = cv2.resize(frame, (1920, 1080), interpolation=cv2.INTER_CUBIC)
 
@@ -291,7 +291,7 @@ def test_farm_engine_row4_cards_are_not_clipped_at_bottom():
 
 
 def test_farm_engine_get_scrollbar_info(farm_engine):
-    img_path = r"D:\ToolPT\tests\fixtures\farm\bang_thu_hoach_day.png"
+    img_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'bang_thu_hoach_day.png')
     im_bot = cv2.resize(cv2.imread(img_path), (1920, 1080))
     thumb_ratio, bottom_ratio, is_at_bottom = farm_engine.get_scrollbar_info(im_bot)
     assert bottom_ratio >= 0.90
@@ -340,7 +340,7 @@ def test_handle_space_prompt_presses_space_without_mouse_click_on_error_popup(fa
 
 
 def test_scroll_harvest_list_down_calls_drag_and_detects_shift(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     b8_shifted = np.roll(b8, 50, axis=0)
 
     # Mock capturer to return b8_shifted after scroll
@@ -363,7 +363,7 @@ def test_scroll_harvest_list_down_calls_drag_and_detects_shift(farm_engine):
 
 
 def test_farm_engine_parses_092kg_and_maintains_fixed_point_without_jumping(farm_engine):
-    img = cv2.resize(cv2.imread(r"D:\ToolPT\tests\fixtures\farm\man_hinh_thu_hoach_092.png"), (1920, 1080))
+    img = cv2.resize(cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'man_hinh_thu_hoach_092.png')), (1920, 1080))
     farm_engine.capturer.capture.return_value = (img, (0, 0))
 
     cards = farm_engine.digit_reader.scan_cards(img)
@@ -395,15 +395,15 @@ def test_farm_engine_parses_092kg_and_maintains_fixed_point_without_jumping(farm
 
 
 def test_farm_engine_sell_cycle_polls_oliver_dialog_and_enters_shop(farm_engine):
-    b2_tpl = cv2.imread(r"D:\ToolPT\assets\farm\ban\B2.jpg")
+    b2_tpl = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'ban', 'B2.jpg'))
     f_dlg = np.zeros((1080, 1920, 3), dtype=np.uint8)
     h2, w2 = b2_tpl.shape[:2]
     f_dlg[670:670+h2, 1420:1420+w2] = b2_tpl
 
-    f_b3 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\khung hinh anh ban.jpg")
-    f_b4 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\khung hinh anh ban B4.jpg")
-    f_b5 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\khung hinh anh ban B5.jpg")
-    f_b6 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\khung hinh anh ban B6.jpg")
+    f_b3 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'khung hinh anh ban.jpg'))
+    f_b4 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'khung hinh anh ban B4.jpg'))
+    f_b5 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'khung hinh anh ban B5.jpg'))
+    f_b6 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'khung hinh anh ban B6.jpg'))
 
     frames = [f_dlg, f_b3, f_b3, f_b4, f_b5, f_b6, f_b3]
     frame_iter = iter(frames)
@@ -423,7 +423,7 @@ def test_farm_engine_sell_cycle_polls_oliver_dialog_and_enters_shop(farm_engine)
 
 
 def test_farm_engine_execute_harvest_round_never_clicks_unreadable_or_inflight_crop(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     cards = farm_engine.digit_reader.scan_cards(b8)
     card = cards[0]
     cx, cy = card.get_click_point()
@@ -449,7 +449,7 @@ def test_farm_engine_execute_harvest_round_never_clicks_unreadable_or_inflight_c
 
 
 def test_farm_engine_fixed_point_watchdog_unblocks_stuck_card(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     cards = farm_engine.digit_reader.scan_cards(b8)
     card = cards[0]
     cx, cy = card.get_click_point()
@@ -479,7 +479,7 @@ def test_farm_engine_fixed_point_watchdog_unblocks_stuck_card(farm_engine):
 
 
 def test_can_harvest_list_scroll_guards(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     
     # 1. Empty cards -> False
     assert farm_engine.can_harvest_list_scroll([], b8) is False
@@ -512,7 +512,7 @@ def test_can_harvest_list_scroll_guards(farm_engine):
 
 
 def test_harvest_round_safe_center_preference(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     
     # Card 1 at Row 1 (btn_y = 220), Card 2 at Row 3 (btn_y = 520, Center), Card 3 at Row 5 (btn_y = 780, Bottom)
     # Both are eligible (< 2.0kg)
@@ -531,7 +531,7 @@ def test_harvest_round_safe_center_preference(farm_engine):
 
 
 def test_harvest_round_nudges_bottom_only_eligible_cards(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     
     # Only Row 4-5 card is eligible (< 2.0kg), cards in Rows 1-3 are heavy (>= 2.0kg)
     c_heavy_1 = type("FakeCard", (), {"card_index": 1, "btn_x": 400, "btn_y": 220, "btn_w": 140, "btn_h": 85, "weight": 3.5, "is_clipped": False, "get_click_point": lambda *args, **kwargs: (450, 240)})()
@@ -555,7 +555,7 @@ def test_harvest_round_nudges_bottom_only_eligible_cards(farm_engine):
 
 
 def test_harvest_round_exits_immediately_when_no_scroll_possible(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
     
     # 5 cards, all >= 0.5kg (like user's Mango screenshot)
     fake_cards_5 = [
@@ -607,8 +607,8 @@ def test_find_close_button_returns_none_when_modal_not_open(farm_engine):
 
 
 def test_is_harvest_window_open_state_isolation(farm_engine):
-    b8 = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\B8.jpg")
-    empty_screen = cv2.imread(r"D:\ToolPT\tests\fixtures\farm\man_hinh_het_trai.png")
+    b8 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'B8.jpg'))
+    empty_screen = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tests', 'fixtures', 'farm', 'man_hinh_het_trai.png'))
     empty_1080 = cv2.resize(empty_screen, (1920, 1080))
     
     # 1. Real harvest modal screens -> True
@@ -616,8 +616,8 @@ def test_is_harvest_window_open_state_isolation(farm_engine):
     assert farm_engine.is_harvest_window_open(empty_1080) is True
 
     # 2. Main screen HUD (only B1/B2, NO modal [X] or cards) -> Strictly False!
-    b1_tpl = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B1.png")
-    b2_tpl = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B2.png")
+    b1_tpl = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B1.png'))
+    b2_tpl = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B2.png'))
     hud_frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
     hud_frame[180:180+b1_tpl.shape[0], 1635:1635+b1_tpl.shape[1]] = b1_tpl
     hud_frame[180:180+b2_tpl.shape[0], 1540:1540+b2_tpl.shape[1]] = b2_tpl
@@ -685,10 +685,10 @@ def test_step_setup_filter_strictly_checks_chk_dot_bien_first(farm_engine):
     Verifies that 'Ngoại trừ trái đột biến' (B4) is processed BEFORE Tab Nông sản (B5)
     when both are visible on the modal screen, ensuring B4 is never skipped.
     """
-    b4 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B4.jpg")
-    b5 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B5.jpg")
-    b6 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\item_hat_de.png")
-    b7 = cv2.imread(r"D:\ToolPT\assets\farm\thu_hoach\B7.jpg")
+    b4 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B4.jpg'))
+    b5 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B5.jpg'))
+    b6 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'item_hat_de.png'))
+    b7 = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'farm', 'thu_hoach', 'B7.jpg'))
 
     # Frame containing modal with B4, B5, B6, B7
     frame_modal = np.zeros((1080, 1920, 3), dtype=np.uint8)

@@ -58,7 +58,8 @@ def test_hud_detection_supports_2k_scale():
 def test_hud_harvest_button_detected_on_real_screen_photo():
     engine = FarmEngine()
     img_path = r'C:/Users/ACER/.gemini/antigravity/brain/a7c3f462-8ce1-4d55-9dda-0561f4999588/.user_uploaded/media_1793893762631_6ff731d7.jpg'
-    if os.path.exists(img_path):
-        frame = cv2.imread(img_path)
-        hit = engine.find_hud_harvest_button(frame)
-        assert hit is not None, "find_hud_harvest_button must detect green harvest button on real-world sample!"
+    frame = cv2.imread(img_path) if os.path.exists(img_path) else None
+    if frame is None:
+        pytest.skip("External user_uploaded test image not readable on disk")
+    hit = engine.find_hud_harvest_button(frame)
+    assert hit is not None, "find_hud_harvest_button must detect green harvest button on real-world sample!"

@@ -2,8 +2,14 @@ import os
 import sys
 import subprocess
 
+_DEFAULT_EXE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "dist", "AutoFishingBot", "AutoFishingBot.exe",
+)
+
+
 def create_or_update_shortcut(
-    target_path: str = r"D:\ToolPT\dist\AutoFishingBot\AutoFishingBot.exe",
+    target_path: str = _DEFAULT_EXE,
     shortcut_name: str = "Auto Fishing Tool.lnk"
 ) -> bool:
     """Tạo hoặc cập nhật shortcut ngoài Desktop trỏ tới file exe mới nhất."""

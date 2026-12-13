@@ -248,3 +248,103 @@ def test_farm_auto_hides_window_on_start_and_restores_on_stop_or_complete(tmp_pa
     ctrl.on_farm_state_change(FarmState.STOPPED)
     assert ctrl.is_hidden_for_farm is False
     assert len(show_calls) == 2
+
+
+def test_fire_spirit_and_face_manager_assets_wired_offline():
+    import app_gui
+
+    fire_js = Path("ui/pet/nguyen_to/hoa_tinh_linh.js")
+    face_js = Path("ui/core/mascot_face_manager.js")
+    assert fire_js.is_file(), "ui/pet/nguyen_to/hoa_tinh_linh.js must exist"
+    assert face_js.is_file(), "ui/core/mascot_face_manager.js must exist"
+    assert "hoa_tinh_linh" in app_gui._discover_ui_mascots()
+
+    html = Path("ui/obsidian_glass.html").read_text(encoding="utf-8")
+    idx_prim = html.index('<script src="core/mascot_primitives.js"></script>')
+    idx_face = html.index('<script src="core/mascot_face_manager.js"></script>')
+    assert idx_face > idx_prim, "mascot_face_manager.js must load after mascot_primitives.js"
+    assert '<script src="pet/nguyen_to/hoa_tinh_linh.js"></script>' in html
+    assert 'id="mascot-face-backdrop"' in html
+    assert 'id="btn-open-face-manager"' in html
+    assert "snap.ui_face_config" in html
+
+    engine_js = Path("ui/core/mascot_engine.js").read_text(encoding="utf-8")
+    assert "#mascot-face-backdrop" in engine_js
+    assert "MascotFaceManager" in engine_js
+    assert "actionType:" in engine_js
+    assert "actionTime:" in engine_js
+    assert "af:face-changed" in engine_js
+
+
+def test_controller_save_and_hydrate_face_config_copy_on_write(tmp_path, monkeypatch):
+    import app_gui
+
+    ctrl, cfg_path = _make_controller(tmp_path, monkeypatch)
+    init_snap = ctrl.get_initial_state()
+    assert init_snap["ui_face_config"] == {"activeSlot": "default", "slots": {}}
+
+    # Backward compatibility with 6-arg callers
+    res6 = ctrl.save_ui_prefs("firefly", "dot", False, True, "hoa_tinh_linh", False)
+    assert res6["ok"] is True
+    assert res6["ui_mascot_id"] == "hoa_tinh_linh"
+    assert res6["ui_face_config"] == {"activeSlot": "default", "slots": {}}
+
+    # 7-arg save with valid custom_1 + invalid custom_99
+    res7 = ctrl.save_ui_prefs(
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        {
+            "activeSlot": "custom_1",
+            "slots": {
+                "custom_1": {
+                    "name": "Tùy chỉnh 1",
+                    "style": "mochi",
+                    "map": {"normal": "happy"},
+                },
+                "custom_99": {"name": "Invalid"},
+            },
+        },
+    )
+    assert res7["ui_face_config"]["activeSlot"] == "custom_1"
+    assert "custom_1" in res7["ui_face_config"]["slots"]
+    assert "custom_99" not in res7["ui_face_config"]["slots"]
+
+    persisted = json.loads(cfg_path.read_text(encoding="utf-8"))
+    assert persisted["ui"]["face_config"]["activeSlot"] == "custom_1"
+
+    # Re-instantiate controller and verify hydration
+    ctrl2 = app_gui.BotAppController(
+        config_path=str(cfg_path),
+        farm_config_path=str(tmp_path / "farm_config.json"),
+        start_timers=False,
+    )
+    assert ctrl2.get_initial_state()["ui_face_config"]["activeSlot"] == "custom_1"
+
+    # Active slot missing in slots -> safely falls back to default
+    res_fallback = ctrl2.save_ui_prefs(
+        None, None, None, None, None, None, {"activeSlot": "custom_3", "slots": {}}
+    )
+    assert res_fallback["ui_face_config"]["activeSlot"] == "default"
+
+
+def test_clear_webview2_http_cache_preserves_local_storage(tmp_path):
+    import app_gui
+
+    storage_dir = tmp_path / ".webview2_cache"
+    default_dir = storage_dir / "EBWebView" / "Default"
+    cache_dir = default_dir / "Cache"
+    code_cache_dir = default_dir / "Code Cache"
+    ls_dir = default_dir / "Local Storage"
+    for d in (cache_dir, code_cache_dir, ls_dir):
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "dummy.dat").write_text("x", encoding="utf-8")
+
+    app_gui._clear_webview2_http_cache(str(storage_dir))
+
+    assert not cache_dir.exists()
+    assert not code_cache_dir.exists()
+    assert (ls_dir / "dummy.dat").is_file()

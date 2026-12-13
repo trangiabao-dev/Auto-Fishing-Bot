@@ -1,10 +1,10 @@
 import os
 import sys
 
-# Ensure ToolPT is first in import path
-TOOLPT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if TOOLPT_DIR not in sys.path:
-    sys.path.insert(0, TOOLPT_DIR)
+# Ensure repo root is first in import path
+REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if REPO_DIR not in sys.path:
+    sys.path.insert(0, REPO_DIR)
 
 import cv2
 import numpy as np
@@ -20,23 +20,26 @@ USER_IMG_SHOP_PATH = r"C:\Users\ACER\.gemini\antigravity\brain\a7c3f462-8ce1-4d5
 
 @pytest.fixture
 def img2():
-    if os.path.exists(USER_IMG2_PATH):
-        return cv2.imread(USER_IMG2_PATH)
-    pytest.skip("User test image 2 (harvest window) not found")
+    im = cv2.imread(USER_IMG2_PATH) if os.path.exists(USER_IMG2_PATH) else None
+    if im is not None:
+        return im
+    pytest.skip("User test image 2 (harvest window) not readable")
 
 
 @pytest.fixture
 def img4():
-    if os.path.exists(USER_IMG4_PATH):
-        return cv2.imread(USER_IMG4_PATH)
-    pytest.skip("User test image 4 (filter modal) not found")
+    im = cv2.imread(USER_IMG4_PATH) if os.path.exists(USER_IMG4_PATH) else None
+    if im is not None:
+        return im
+    pytest.skip("User test image 4 (filter modal) not readable")
 
 
 @pytest.fixture
 def img_shop():
-    if os.path.exists(USER_IMG_SHOP_PATH):
-        return cv2.imread(USER_IMG_SHOP_PATH)
-    pytest.skip("User test image shop modal not found")
+    im = cv2.imread(USER_IMG_SHOP_PATH) if os.path.exists(USER_IMG_SHOP_PATH) else None
+    if im is not None:
+        return im
+    pytest.skip("User test image shop modal not readable")
 
 
 def test_multiscale_find_template_on_img2_and_img4(img2, img4):

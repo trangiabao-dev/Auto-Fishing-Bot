@@ -15,8 +15,8 @@
   var SPEED = 1.0, OPACITY = 1.0;
   var HIT_RADIUS = 42, SLEEP_IDLE_SEC = 15.0;
   var INTERACTIVE_SELECTOR =
-    "button, input, select, textarea, a, label, .win-tools, .farm-row, " +
-    ".pywebview-drag-region, #theme-panel, #modal-backdrop, #mascot-filter-backdrop, #theme-picker-backdrop, #mascot-face-backdrop";
+    "button, input, select, textarea, a, label, .win-tools, .farm-row, .char-dd-trigger, " +
+    ".pywebview-drag-region, #char-dd-menu, #theme-panel, #modal-backdrop, #mascot-filter-backdrop, #theme-picker-backdrop, #mascot-face-backdrop";
 
   var rafId = null, lastTs = 0, timeSec = 0;
 
@@ -24,6 +24,7 @@
     x: 315, y: 260, vx: 0, vy: 0, tx: 250, ty: 240,
     yaw: 1, targetYaw: 1, turnCooldown: 0, turnBounce: 0,
     tilt: 0, headTilt: 0, squashX: 1, squashY: 1,
+    scale: 1.0, targetScale: 1.0, scalePreviewTimer: 0,
     spin: 0, spinDir: 1,
     fsm: "GLIDE", fsmTimer: 3.4, curveSign: 1,
     idleTime: 0, zzzTimer: 0, happy: 0,
@@ -79,10 +80,13 @@
     if (document.hidden) return false;
     if (document.body.classList.contains("fx-paused")) return false;
     if (root.getAttribute("data-mascots") === "off") return false;
+    if (root.getAttribute("data-desktop-pet") === "on") return false;
     return true;
   }
 
   function isOverlayOpen() {
+    var cdd = document.getElementById("char-dd-menu");
+    if (cdd && cdd.classList.contains("open")) return true;
     var tp = document.getElementById("theme-panel");
     if (tp && tp.classList.contains("open")) return true;
     var mf = document.getElementById("mascot-filter-backdrop");
@@ -405,6 +409,8 @@
     if (mascot.spin > 0) mascot.spin = Math.max(0, mascot.spin - step * 1.45);
     if (mascot.startled > 0) mascot.startled = Math.max(0, mascot.startled - step);
     if (mascot.petCooldown > 0) mascot.petCooldown = Math.max(0, mascot.petCooldown - step);
+    if (mascot.scalePreviewTimer > 0) mascot.scalePreviewTimer = Math.max(0, mascot.scalePreviewTimer - step);
+    mascot.scale += (mascot.targetScale - mascot.scale) * (1 - Math.exp(-12 * step));
 
     mascot.nextBlink -= step;
     if (mascot.nextBlink <= 0) {
@@ -467,7 +473,11 @@
 
     var steerVx = 0;
     if (!mascot.dragging) {
-      if (mascot.fsm === "SLEEP") {
+      if (mascot.scalePreviewTimer > 0) {
+        mascot.vx *= Math.exp(-6.0 * step);
+        mascot.vy *= Math.exp(-6.0 * step);
+        mascot.y += Math.sin(timeSec * 2.8) * 6.0 * step;
+      } else if (mascot.fsm === "SLEEP") {
         var sleepVx = Math.cos(timeSec * 0.55) * 6;
         var sleepVy = Math.sin(timeSec * 1.15) * 9;
         mascot.vx += (sleepVx - mascot.vx) * Math.min(1, step * 2.4);
@@ -875,7 +885,14 @@
 
     if (def) {
       try {
+        ctx.save();
+        if (Math.abs(mascot.scale - 1.0) > 0.004) {
+          ctx.translate(mascot.x, mascot.y);
+          ctx.scale(mascot.scale, mascot.scale);
+          ctx.translate(-mascot.x, -mascot.y);
+        }
         def.draw(ctx, pal, getExpression(), buildRenderState(null));
+        ctx.restore();
       } catch (err) {
         console.warn("Mascot render error:", def.id, err);
       }
@@ -979,6 +996,7 @@
   function stopLoop() {
     if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
     mascot.dragging = false;
+    ctx.clearRect(0, 0, W, H);
     if (shell.classList.contains("mascot-hover")) shell.classList.remove("mascot-hover");
     if (shell.classList.contains("mascot-dragging")) shell.classList.remove("mascot-dragging");
   }
@@ -1091,21 +1109,28 @@
   if (typeof MutationObserver !== "undefined") {
     new MutationObserver(function (mutations) {
       syncLoopState();
+      var needAvatarRefresh = false;
+      var onlyDesktopToggle = mutations.length > 0;
       for (var i = 0; i < mutations.length; i++) {
         var attr = mutations[i].attributeName;
         if (attr === "data-theme" || attr === "data-mascot-tint") {
-          renderAllAvatars();
-          break;
+          needAvatarRefresh = true;
+        }
+        if (attr !== "data-desktop-pet") {
+          onlyDesktopToggle = false;
         }
       }
-      if (isActive()) {
+      if (needAvatarRefresh) {
+        renderAllAvatars();
+      }
+      if (isActive() && !onlyDesktopToggle) {
         wakeUp(false);
         mascot.turnBounce = 0.28;
         spawnBurst(mascot.x, mascot.y, 10, false);
       }
     }).observe(root, {
       attributes: true,
-      attributeFilter: ["data-theme", "data-mascots", "data-mascot-id", "data-mascot-tint"]
+      attributeFilter: ["data-theme", "data-mascots", "data-mascot-id", "data-mascot-tint", "data-desktop-pet"]
     });
 
     var lastIsMini = shell.classList.contains("is-mini"), lastRunning = isBotRunning();
@@ -1164,6 +1189,564 @@
   global.MascotActions = {
     trigger: triggerAction,
     list: ["idle", "celebrate", "affection", "sneeze", "elemental_cast", "startle", "sleep"]
+  };
+
+  /* ==================== OFFSCREEN CANVAS RENDERER FOR DESKTOP PET ==================== */
+  var offCanvas = document.createElement("canvas");
+  var offCtx = offCanvas.getContext("2d");
+  var offTimer = null;
+  var offInFlight = false;
+  var offTime = 0;
+  var offLastMs = 0;
+  var offBlink = 0;
+  var offNextBlink = 2.8;
+  var offScale = 1.0;
+  var offTargetScale = 1.0;
+  var offBorderBlend = 0.0;
+  var offEffectiveScale = 1.0;
+  var offYaw = 1.0;
+  var offTilt = 0.0;
+  var offHeadTilt = 0.0;
+  var offSquashX = 1.0;
+  var offSquashY = 1.0;
+  var offSpin = 0.0;
+  var offBonkDir = 1;
+  var offBounceSeq = 0;
+  var offTrailSpawn = 0;
+  var offTrail = [];
+  var offBursts = [];
+  var offRipples = [];
+  var offEmotes = [];
+  var offAction = { type: "", t: 0, dur: 0, fired: false, seq: 0 };
+  for (var ot = 0; ot < TRAIL_LEN; ot++) offTrail.push({ x: -ot * 4.2, y: ot * 0.8 });
+
+  /* 3 nấc kích thước cố định: kéo thanh scale bên trong 1 nấc KHÔNG đổi size HWND -> 0 rung */
+  function resolveDesktopBucketPx(sc) {
+    if (sc <= 1.05) return 220;
+    if (sc <= 1.55) return 320;
+    return 420;
+  }
+
+  function spawnOffParticle(def, pal, x, y, vx, vy, size, maxLife, kind) {
+    offBursts.push({
+      x: x, y: y, vx: vx, vy: vy,
+      size: size, rot: Math.atan2(vy, vx),
+      life: 0, maxLife: maxLife,
+      color: pal.spark[Math.floor(Math.random() * pal.spark.length)],
+      kind: kind || resolveParticleKind(def && def.fxType, offBursts.length, false)
+    });
+    if (offBursts.length > 44) offBursts.shift();
+  }
+
+  function triggerOffAction(type, def, pal, yawDir) {
+    if (!type) return;
+    offAction.type = type;
+    offAction.t = 0;
+    offAction.fired = false;
+
+    if (type === "celebrate") {
+      offAction.dur = 1.38;
+      offSpin = 1.0;
+      for (var i = 0; i < 12; i++) {
+        var a = (Math.PI * 2 * i) / 12;
+        spawnOffParticle(def, pal, 0, 0, Math.cos(a) * 56, Math.sin(a) * 56 - 14, 3.2, 0.78);
+      }
+      offEmotes.push({ kind: "music", x: 10, y: -26, vx: 6, vy: -22, life: 0, maxLife: 1.15, color: pal.accent });
+    } else if (type === "affection") {
+      offAction.dur = 1.48;
+      for (var j = 0; j < 8; j++) {
+        var a2 = (Math.PI * 2 * j) / 8;
+        spawnOffParticle(def, pal, 0, -4, Math.cos(a2) * 38, Math.sin(a2) * 38 - 18, 3.3, 0.85, j % 2 === 0 ? "heart" : null);
+      }
+      offEmotes.push({ kind: "heart", x: 12, y: -26, vx: 5, vy: -24, life: 0, maxLife: 1.15, color: "#ff92be" });
+    } else if (type === "elemental_cast") {
+      offAction.dur = 1.60;
+      offRipples.push({ r: 8, maxR: 50, life: 0, maxLife: 0.56, color: pal.accent, style: (def && def.fxType) || "default" });
+    } else if (type === "sneeze") {
+      offAction.dur = 1.12;
+    } else if (type === "startle") {
+      offAction.dur = 0.88;
+      offRipples.push({ r: 6, maxR: 42, life: 0, maxLife: 0.46, color: "#ffd06b", style: (def && def.fxType) || "default" });
+      offEmotes.push({ kind: "alert", x: 0, y: -30, vx: 0, vy: -18, life: 0, maxLife: 0.9, color: "#ffd06b" });
+    } else if (type === "bonk_dizzy") {
+      offAction.dur = 1.20;
+      offBonkDir = yawDir < 0 ? -1 : 1;
+      offSquashX = 0.66;
+      offSquashY = 1.36;
+      offRipples.push({ r: 6, maxR: 44, life: 0, maxLife: 0.36, color: "#ffe270", style: "default" });
+      offRipples.push({ r: 4, maxR: 28, life: 0, maxLife: 0.28, color: "#ffffff", style: "default" });
+      for (var bk = 0; bk < 12; bk++) {
+        var ba = (Math.PI * 2 * bk) / 12 + (Math.random() - 0.5) * 0.3;
+        var bSpd = 54 + Math.random() * 72;
+        spawnOffParticle(
+          def, pal,
+          offBonkDir * 14, -8,
+          Math.cos(ba) * bSpd - offBonkDir * 24,
+          Math.sin(ba) * bSpd - 22,
+          3.4, 0.72, "star"
+        );
+      }
+    }
+  }
+
+  function renderOffscreenDesktopFrame(stateSnap) {
+    if (!offCtx) return null;
+    var def = activeMascotDef();
+    if (!def) return null;
+    var pal = activePalette(def);
+
+    var nowMs = performance.now();
+    var dt = offLastMs ? clamp((nowMs - offLastMs) / 1000, 0.008, 0.06) : 0.033;
+    offLastMs = nowMs;
+    offTime += dt;
+
+    if (stateSnap && typeof stateSnap.scale === "number") {
+      offTargetScale = clamp(stateSnap.scale, 0.6, 2.0);
+    }
+    offScale += (offTargetScale - offScale) * (1 - Math.exp(-14 * dt));
+
+    /* Thu nhỏ dần khi bước ra khỏi mép app (0 -> +120px) & to dần khi đi vào qua mép (+30px -> -55px) */
+    var dprScale = Math.min(global.devicePixelRatio || 1, 2);
+    var petPhase = (stateSnap && stateSnap.phase) || "outside";
+    var edgeSigned = (stateSnap && typeof stateSnap.app_edge_signed === "number")
+      ? stateSnap.app_edge_signed
+      : 999;
+    var targetBorderBlend = 0.0;
+    if (petPhase === "exiting") {
+      var outU = clamp(edgeSigned / 120.0, 0.0, 1.0);
+      targetBorderBlend = 1.0 - outU * outU * (3.0 - 2.0 * outU);
+    } else if (petPhase === "returning") {
+      var inU = clamp((30.0 - edgeSigned) / 85.0, 0.0, 1.0);
+      targetBorderBlend = inU * inU * (3.0 - 2.0 * inU);
+    }
+    offBorderBlend += (targetBorderBlend - offBorderBlend) * (1 - Math.exp(-11 * dt));
+    var renderScale = offScale * (1.0 + (dprScale - 1.0) * offBorderBlend);
+    offEffectiveScale = renderScale;
+
+    var bucketPx = resolveDesktopBucketPx(offTargetScale * Math.min(dprScale, 1.5));
+    if (offCanvas.width !== bucketPx || offCanvas.height !== bucketPx) {
+      offCanvas.width = bucketPx;
+      offCanvas.height = bucketPx;
+    }
+
+    offNextBlink -= dt;
+    if (offNextBlink <= 0) {
+      offBlink = 0.14;
+      offNextBlink = 2.6 + Math.random() * 3.0;
+    }
+    if (offBlink > 0) offBlink = Math.max(0, offBlink - dt);
+    if (offSpin > 0) offSpin = Math.max(0, offSpin - dt * 1.45);
+
+    var targetYaw = (stateSnap && typeof stateSnap.yaw === "number") ? (stateSnap.yaw >= 0 ? 1 : -1) : 1;
+    offYaw += (targetYaw - offYaw) * (1 - Math.exp(-5.0 * dt));
+
+    var vx = (stateSnap && typeof stateSnap.vx === "number") ? stateSnap.vx : 0;
+    var vy = (stateSnap && typeof stateSnap.vy === "number") ? stateSnap.vy : 0;
+    var happy = (stateSnap && typeof stateSnap.happy === "number") ? stateSnap.happy : 0;
+    var isEsc = !!(stateSnap && stateSnap.is_escaping);
+    var isSleep = !!(stateSnap && stateSnap.is_idle_sleepy);
+    var isDrag = !!(stateSnap && stateSnap.dragging);
+    var bonkRem = Number(stateSnap && stateSnap.bonk_timer) || 0;
+    var bonkDirSnap = Number(stateSnap && stateSnap.bonk_dir) || targetYaw;
+    var subX = Number(stateSnap && stateSnap.sub_x) || 0;
+    var subY = Number(stateSnap && stateSnap.sub_y) || 0;
+
+    /* Đồng bộ lệnh hành động & sự kiện bật nảy mép màn hình từ Python */
+    if (stateSnap && stateSnap.action_seq && stateSnap.action_seq > offAction.seq) {
+      offAction.seq = stateSnap.action_seq;
+      triggerOffAction(stateSnap.action_type, def, pal, stateSnap.action_type === "bonk_dizzy" ? bonkDirSnap : targetYaw);
+    }
+    if (stateSnap && stateSnap.bounce_seq && stateSnap.bounce_seq > offBounceSeq) {
+      offBounceSeq = stateSnap.bounce_seq;
+      offSquashX = 1.24;
+      offSquashY = 0.78;
+      triggerOffAction("startle", def, pal, targetYaw);
+    }
+
+    /* Nếu người dùng spam bấm Ra ngoài giữa lúc đang choáng -> chuyển mượt sang pha lắc đầu tỉnh táo */
+    if (offAction.type === "bonk_dizzy" && bonkRem <= 0.01 && offAction.t > 0.25 && offAction.t < 0.96) {
+      offAction.t = 0.96;
+    }
+
+    /* Tiến trình chiêu thức nhiều pha (Sneeze / Elemental Cast / Bonk Dizzy) */
+    if (offAction.type) {
+      offAction.t += dt;
+      if (offAction.type === "sneeze" && !offAction.fired && offAction.t >= 0.42) {
+        offAction.fired = true;
+        var baseA = targetYaw >= 0 ? 0.08 : Math.PI - 0.08;
+        for (var sp = 0; sp < 12; sp++) {
+          var ang = baseA + (Math.random() - 0.5) * 0.5;
+          var spd = 55 + Math.random() * 85;
+          spawnOffParticle(def, pal, targetYaw * 4, 5, Math.cos(ang) * spd, Math.sin(ang) * spd - 8, 3.0, 0.65);
+        }
+        offRipples.push({ r: 5, maxR: 28, life: 0, maxLife: 0.42, color: pal.accent, style: (def && def.fxType) || "default" });
+      } else if (offAction.type === "elemental_cast" && !offAction.fired && offAction.t >= 0.48) {
+        offAction.fired = true;
+        offRipples.push({ r: 8, maxR: 58, life: 0, maxLife: 0.58, color: pal.accent, style: (def && def.fxType) || "default" });
+        for (var ec = 0; ec < 16; ec++) {
+          var ea = (Math.PI * 2 * ec) / 16;
+          spawnOffParticle(def, pal, 0, 0, Math.cos(ea) * 68, Math.sin(ea) * 68 - 10, 3.4, 0.78);
+        }
+      } else if (offAction.type === "bonk_dizzy" && !offAction.fired && offAction.t >= 0.98) {
+        offAction.fired = true;
+        for (var sh = 0; sh < 8; sh++) {
+          var sa = (Math.PI * 2 * sh) / 8;
+          spawnOffParticle(def, pal, 0, -24, Math.cos(sa) * 58, Math.sin(sa) * 34 - 16, 2.8, 0.48, "star");
+        }
+      }
+      if (offAction.t >= offAction.dur) {
+        offAction.type = "";
+        offAction.t = 0;
+        offAction.dur = 0;
+      }
+    }
+
+    /* Rắc vệt sáng nguyên tố phía sau khi pet bay */
+    var flySpeed = Math.hypot(vx, vy);
+    if (!isSleep && offAction.type !== "bonk_dizzy" && flySpeed > 22) {
+      offTrailSpawn += flySpeed * dt;
+      if (offTrailSpawn >= 22) {
+        offTrailSpawn = 0;
+        var dirBackX = -vx / flySpeed;
+        var dirBackY = -vy / flySpeed;
+        spawnOffParticle(
+          def, pal,
+          dirBackX * 12 + (Math.random() - 0.5) * 8,
+          dirBackY * 10 + 4 + (Math.random() - 0.5) * 8,
+          dirBackX * 14 + (Math.random() - 0.5) * 16,
+          dirBackY * 10 - 12,
+          2.6 + Math.random() * 2.0,
+          0.52 + Math.random() * 0.25
+        );
+      }
+    }
+
+    /* Cập nhật đuôi/dải lụa tương đối */
+    offTrail[0].x = 0; offTrail[0].y = 0;
+    var breezeX = -offYaw * 18 - clamp(vx * 0.10, -18, 18);
+    var breezeY = 3.2 - clamp(vy * 0.08, -12, 12);
+    for (var ti = 1; ti < TRAIL_LEN; ti++) {
+      var prev = offTrail[ti - 1], cur = offTrail[ti];
+      cur.x += breezeX * dt + Math.sin(offTime * 3.1 + ti * 0.55) * 0.32;
+      cur.y += breezeY * dt + Math.cos(offTime * 2.5 + ti * 0.45) * 0.28;
+      var tdx = cur.x - prev.x, tdy = cur.y - prev.y;
+      var td = Math.hypot(tdx, tdy) || 0.001;
+      cur.x = prev.x + (tdx / td) * 4.6;
+      cur.y = prev.y + (tdy / td) * 4.6;
+    }
+
+    var FM = global.MascotFaceManager;
+    function pickExpr(trig, fb) {
+      return FM && typeof FM.resolveExpression === "function" ? FM.resolveExpression(trig, fb) : fb;
+    }
+    var expr = pickExpr("normal", "normal");
+    if (offAction.type === "bonk_dizzy") {
+      if (offAction.t < 0.16) expr = "squeezed";
+      else if (offAction.t < 0.96) expr = "dizzy";
+      else expr = offAction.t < 1.12 ? "squeezed" : "normal";
+    } else if (isDrag) expr = pickExpr("drag", flySpeed > 180 ? "surprised" : "squeezed");
+    else if (offAction.type === "sneeze") expr = offAction.t < 0.42 ? pickExpr("sneeze", "squeezed") : (offAction.t < 0.78 ? "surprised" : pickExpr("celebrate", "happy"));
+    else if (offAction.type === "elemental_cast") expr = offAction.t < 0.48 ? pickExpr("elemental_cast", "squeezed") : pickExpr("celebrate", "happy");
+    else if (offAction.type === "celebrate") expr = pickExpr("celebrate", "happy");
+    else if (offAction.type === "affection") expr = pickExpr("affection", "happy");
+    else if (offAction.type === "startle" || isEsc) expr = pickExpr("startle", "surprised");
+    else if (happy > 0) expr = pickExpr("affection", "happy");
+    else if (isSleep) expr = pickExpr("sleep", "sleep");
+    else if (offBlink > 0 && (expr === "normal" || expr === "surprised")) expr = "blink";
+
+    /* Biến dạng đàn hồi (squash & stretch) & lảo đảo vật lý */
+    var tSX = 1.0, tSY = 1.0;
+    var wobbleX = 0.0, wobbleY = 0.0;
+    var bob = Math.sin(offTime * (isEsc ? 8.5 : 2.6)) * 2.8;
+    var targetTilt = clamp(vx * 0.0014, -0.24, 0.24);
+    var targetHeadTilt = offAction.type === "affection" ? Math.sin(offAction.t * 9.5) * 0.22 : Math.sin(offTime * 1.6) * 0.06;
+    var tilt = targetTilt;
+    var headTilt = targetHeadTilt;
+
+    if (offAction.type === "bonk_dizzy") {
+      var bt = offAction.t;
+      if (bt < 0.22) {
+        var ip = bt / 0.22;
+        tSX = 0.68 + ip * 0.48;
+        tSY = 1.34 - ip * 0.48;
+        tilt = -offBonkDir * 0.44 * (1 - ip * 0.45);
+        headTilt = -offBonkDir * 0.36 * (1 - ip * 0.35);
+        wobbleX = -offBonkDir * Math.sin(ip * Math.PI) * 5.0;
+        bob = 0;
+      } else if (bt < 0.96) {
+        var dp = (bt - 0.22) / 0.74;
+        var decay = 1.0 - dp * 0.32;
+        wobbleX = Math.sin(bt * 14.5) * 6.0 * decay;
+        wobbleY = Math.abs(Math.cos(bt * 14.5)) * 2.6 * decay;
+        tilt = Math.sin(bt * 14.5) * 0.28 * decay;
+        headTilt = Math.sin(bt * 14.5 + 0.75) * 0.36 * decay;
+        tSX = 1.0 + Math.sin(bt * 16.0) * 0.08 * decay;
+        tSY = 1.0 - Math.sin(bt * 16.0) * 0.08 * decay;
+        bob = 0;
+      } else {
+        var rp2 = clamp((bt - 0.96) / 0.24, 0, 1);
+        var shWave = Math.sin(rp2 * Math.PI * 4) * (1 - rp2);
+        tilt = shWave * 0.16;
+        headTilt = shWave * 0.36;
+        tSX = 1.0 + Math.abs(shWave) * 0.10;
+        tSY = 1.0 - Math.abs(shWave) * 0.08;
+        bob = 0;
+      }
+    } else if (offAction.type === "sneeze" && offAction.t < 0.42) {
+      tSX = 1.16; tSY = 0.86;
+    } else if (offAction.type === "elemental_cast" && offAction.t < 0.48) {
+      tSX = 1.14; tSY = 0.88;
+    } else if (isSleep) {
+      var sb = Math.sin(offTime * 1.4) * 0.04;
+      tSX = 1 + sb; tSY = 1 - sb;
+    } else if (happy > 0) {
+      var hw = Math.sin(offTime * 10) * 0.05;
+      tSX = 1 - hw; tSY = 1 + hw;
+    }
+    offSquashX += (tSX - offSquashX) * (1 - Math.exp(-13 * dt));
+    offSquashY += (tSY - offSquashY) * (1 - Math.exp(-13 * dt));
+    var tiltRate = offAction.type === "bonk_dizzy" ? 18 : 9;
+    offTilt += (tilt - offTilt) * (1 - Math.exp(-tiltRate * dt));
+    offHeadTilt += (headTilt - offHeadTilt) * (1 - Math.exp(-8 * dt));
+
+    offCtx.setTransform(1, 0, 0, 1, 0, 0);
+    offCtx.clearRect(0, 0, bucketPx, bucketPx);
+    offCtx.save();
+    offCtx.translate(bucketPx * 0.5 + subX + wobbleX * renderScale, bucketPx * 0.5 + subY + (bob + wobbleY) * renderScale);
+    offCtx.scale(renderScale, renderScale);
+
+    /* Vẽ sóng xung kích */
+    for (var ri = offRipples.length - 1; ri >= 0; ri--) {
+      var rp = offRipples[ri];
+      rp.life += dt;
+      if (rp.life >= rp.maxLife) { offRipples.splice(ri, 1); continue; }
+      var aR = 1 - rp.life / rp.maxLife;
+      rp.r = 6 + (rp.maxR - 6) * (rp.life / rp.maxLife);
+      P.drawShockwaveRing(offCtx, 0, 0, rp.r, rp.color, aR * 0.72, rp.style);
+    }
+
+    /* Vẽ vệt bay & hạt nguyên tố (trừ ngược vận tốc bay của cửa sổ để kéo vệt thực ngoài màn hình) */
+    for (var bi = offBursts.length - 1; bi >= 0; bi--) {
+      var bp = offBursts[bi];
+      bp.life += dt;
+      if (bp.life >= bp.maxLife) { offBursts.splice(bi, 1); continue; }
+      bp.vx *= 0.95;
+      bp.vy = bp.vy * 0.95 + 10 * dt;
+      bp.x += (bp.vx - (vx / Math.max(0.6, offScale)) * 0.65) * dt;
+      bp.y += (bp.vy - (vy / Math.max(0.6, offScale)) * 0.65) * dt;
+      var al = 1 - bp.life / bp.maxLife;
+      if (bp.kind === "heart") P.drawHeart(offCtx, bp.x, bp.y, bp.size * 1.3, bp.color, al);
+      else if (bp.kind === "organic_flame") P.drawOrganicFlame(offCtx, bp.x, bp.y, bp.size * 1.15, al, bp.rot * 0.2);
+      else if (bp.kind === "ember") P.drawGlowingEmber(offCtx, bp.x, bp.y, bp.size * 0.85, bp.color, al);
+      else if (bp.kind === "bubble") P.drawBubble(offCtx, bp.x, bp.y, bp.size * 1.1, al * 0.92);
+      else if (bp.kind === "droplet") P.drawWaterDrop(offCtx, bp.x, bp.y, bp.size * 0.95, bp.color, al, 0);
+      else if (bp.kind === "crescent") P.drawCrescent(offCtx, bp.x, bp.y, bp.size * 1.1, bp.color, al, bp.rot);
+      else if (bp.kind === "lightning") P.drawLightningBolt(offCtx, bp.x, bp.y, bp.size * 2.5, bp.color, al, bp.rot);
+      else if (bp.kind === "plasma") P.drawPlasmaOrb(offCtx, bp.x, bp.y, bp.size * 0.8, al);
+      else if (bp.kind === "sun") P.drawMiniSun(offCtx, bp.x, bp.y, bp.size * 0.9, bp.color, al, bp.life * 3);
+      else if (bp.kind === "feather") P.drawFeather(offCtx, bp.x, bp.y, bp.size * 2.0, bp.color, al, bp.rot);
+      else P.drawStar(offCtx, bp.x, bp.y, bp.size * 1.35, bp.color, al, bp.life * 3.5);
+    }
+
+    var st = {
+      x: 0, y: 0, vx: vx, vy: vy,
+      yaw: offYaw, tilt: offTilt, headTilt: offHeadTilt,
+      squashX: offSquashX, squashY: offSquashY,
+      spin: offSpin, spinDir: targetYaw,
+      timeSec: offTime, opacity: 1.0, trail: offTrail,
+      actionType: offAction.type, actionTime: offAction.t
+    };
+    try {
+      def.draw(offCtx, pal, expr, st);
+    } catch (err) {
+      console.warn("Desktop pet offscreen render error:", err);
+    }
+
+    if (offAction.type === "bonk_dizzy") {
+      if (offAction.t < 0.24 && typeof P.drawBonkImpact === "function") {
+        P.drawBonkImpact(offCtx, offBonkDir * 17, -9, offAction.t / 0.24);
+      }
+      if (offAction.t >= 0.14 && typeof P.drawDizzyHalo === "function") {
+        if (offAction.t < 0.96) {
+          var haloIn = Math.min(1, (offAction.t - 0.14) / 0.16);
+          P.drawDizzyHalo(offCtx, 0, -31, offAction.t, haloIn, 1.0);
+        } else {
+          var haloOut = clamp((offAction.t - 0.96) / 0.24, 0, 1);
+          P.drawDizzyHalo(offCtx, 0, -31, offAction.t, 1 - haloOut, 1 + haloOut * 0.85);
+        }
+      }
+    }
+
+    if (isSleep && !isDrag && typeof P.drawSleepBubble === "function") {
+      var br = Math.sin(offTime * 1.4);
+      P.drawSleepBubble(offCtx, targetYaw * 8.5, 1.5 - (br + 1) * 0.7, 2.6 + (br + 1) * 2.1, 0.88);
+    }
+
+    for (var ei = offEmotes.length - 1; ei >= 0; ei--) {
+      var eo = offEmotes[ei];
+      eo.life += dt;
+      if (eo.life >= eo.maxLife) { offEmotes.splice(ei, 1); continue; }
+      eo.x += eo.vx * dt;
+      eo.y += eo.vy * dt;
+      var ef = 1 - eo.life / eo.maxLife;
+      if (eo.kind === "heart") P.drawHeart(offCtx, eo.x, eo.y, 6.0, eo.color, ef);
+      else if (eo.kind === "music") P.drawMusicNote(offCtx, eo.x, eo.y, 7.2, eo.color, ef);
+      else if (eo.kind === "alert") {
+        offCtx.save();
+        offCtx.globalAlpha = ef;
+        offCtx.fillStyle = "#ffd06b";
+        offCtx.font = "800 15px 'Segoe UI', sans-serif";
+        offCtx.textAlign = "center";
+        offCtx.fillText("!", eo.x, eo.y);
+        offCtx.restore();
+      }
+    }
+
+    offCtx.restore();
+    return { dataUrl: offCanvas.toDataURL("image/png"), sizePx: bucketPx };
+  }
+
+  function pumpDesktopPetFrame() {
+    if (offInFlight) return;
+    if (root.getAttribute("data-desktop-pet") !== "on") return;
+    var api = global.pywebview && global.pywebview.api;
+    if (!api || typeof api.push_desktop_pet_frame !== "function") return;
+
+    offInFlight = true;
+    var statePromise = typeof api.get_desktop_pet_render_state === "function"
+      ? Promise.resolve(api.get_desktop_pet_render_state())
+      : Promise.resolve({ scale: offTargetScale, yaw: 1 });
+
+    statePromise.then(function (snap) {
+      if (!snap || root.getAttribute("data-desktop-pet") !== "on") return;
+      var out = renderOffscreenDesktopFrame(snap);
+      if (out && out.dataUrl) {
+        return api.push_desktop_pet_frame(out.dataUrl, out.sizePx);
+      }
+    }).catch(function () {}).finally(function () {
+      offInFlight = false;
+    });
+  }
+
+  function syncDesktopBridgeTimer() {
+    var on = root.getAttribute("data-desktop-pet") === "on";
+    if (on && offTimer === null) {
+      offLastMs = 0;
+      pumpDesktopPetFrame();
+      offTimer = setInterval(pumpDesktopPetFrame, 18);
+    } else if (!on && offTimer !== null) {
+      clearInterval(offTimer);
+      offTimer = null;
+      offInFlight = false;
+      offLastMs = 0;
+    }
+  }
+
+  global.MascotDesktopBridge = {
+    setPreviewScale: function (sc, holdInPlace) {
+      var clamped = clamp(Number(sc) || 1.0, 0.6, 2.0);
+      mascot.targetScale = clamped;
+      offTargetScale = clamped;
+      mascot.turnBounce = 0.28;
+      if (holdInPlace) {
+        mascot.scalePreviewTimer = 1.6;
+        wakeUp(false);
+      }
+    },
+    getHandoffAnchor: function () {
+      syncCanvasSize();
+      wakeUp(false);
+      mascot.idleTime = 0;
+      mascot.zzzTimer = 0;
+      var dpr = Math.min(global.devicePixelRatio || 1, 2);
+      offScale = mascot.scale;
+      offTargetScale = mascot.targetScale;
+      offBorderBlend = 1.0;
+      offEffectiveScale = mascot.scale * dpr;
+      offYaw = clamp(mascot.yaw, -1, 1);
+      offTilt = mascot.tilt;
+      offHeadTilt = mascot.headTilt;
+      offSquashX = mascot.squashX;
+      offSquashY = mascot.squashY;
+      offTime = timeSec;
+      for (var ti = 0; ti < TRAIL_LEN && ti < trail.length; ti++) {
+        offTrail[ti].x = trail[ti].x - mascot.x;
+        offTrail[ti].y = trail[ti].y - mascot.y;
+      }
+      return {
+        local_x: Math.round(mascot.x),
+        local_y: Math.round(mascot.y),
+        norm_x: clamp(mascot.x / Math.max(1, W), 0.05, 0.95),
+        norm_y: clamp(mascot.y / Math.max(1, H), 0.05, 0.95),
+        yaw: mascot.yaw >= 0 ? 1 : -1,
+        vx: Math.round(mascot.vx),
+        vy: Math.round(mascot.vy),
+        scale: mascot.targetScale,
+        dpr: dpr
+      };
+    },
+    receiveReturnAnchor: function (localX, localY, yaw) {
+      syncCanvasSize();
+      wakeUp(false);
+      clearAction();
+      mascot.idleTime = 0;
+      mascot.zzzTimer = 0;
+      var b = getFlightBounds();
+      mascot.x = clamp(Number(localX) || mascot.x, b.minX, b.maxX);
+      mascot.y = clamp(Number(localY) || mascot.y, b.minY, b.maxY);
+      mascot.yaw = yaw < 0 ? -1 : 1;
+      mascot.targetYaw = mascot.yaw;
+      resetTrail(mascot.x, mascot.y);
+      mascot.turnBounce = 0;
+      startGlide();
+    },
+    receiveReturnNormalized: function (normX, normY, yaw, vx, vy) {
+      syncCanvasSize();
+      wakeUp(false);
+      clearAction();
+      mascot.idleTime = 0;
+      mascot.zzzTimer = 0;
+      mascot.happy = 0;
+      var b = getFlightBounds();
+      var lx = clamp((Number(normX) || 0.5) * W, b.minX, b.maxX);
+      var ly = clamp((Number(normY) || 0.5) * H, b.minY, b.maxY);
+      var dpr = Math.min(global.devicePixelRatio || 1, 2);
+      var ivx = clamp((Number(vx) || 0) / Math.max(1, dpr) * 0.42, -160, 160);
+      var ivy = clamp((Number(vy) || 0) / Math.max(1, dpr) * 0.42, -160, 160);
+
+      mascot.x = lx;
+      mascot.y = ly;
+      mascot.vx = ivx;
+      mascot.vy = ivy;
+      mascot.yaw = yaw < 0 ? -1 : 1;
+      mascot.targetYaw = mascot.yaw;
+      mascot.scale = clamp(offEffectiveScale / Math.max(1, dpr), 0.5, 2.2);
+      mascot.turnBounce = 0;
+      mascot.squashX = 1.0;
+      mascot.squashY = 1.0;
+
+      /* Dựng dải đuôi nối đúng hướng bay vừa vào để không bị lật ngược */
+      var spd = Math.hypot(ivx, ivy);
+      var bx = spd > 10 ? -ivx / spd : -mascot.yaw;
+      var by = spd > 10 ? -ivy / spd : 0.2;
+      trail.length = 0;
+      for (var i = 0; i < TRAIL_LEN; i++) {
+        trail.push({ x: lx + bx * i * 4.5, y: ly + by * i * 4.5 });
+      }
+
+      /* Tiếp tục lượn theo đúng quán tính đi vào, không ngoặt đột ngột */
+      mascot.fsm = "GLIDE";
+      mascot.fsmTimer = 2.6;
+      mascot.tx = clamp(lx + (spd > 12 ? (ivx / spd) * 110 : mascot.yaw * 85), b.minX, b.maxX);
+      mascot.ty = clamp(ly + (spd > 12 ? (ivy / spd) * 85 : 0), b.minY, b.maxY);
+      mascot.curveSign = Math.random() < 0.5 ? -1 : 1;
+    }
+  };
+
+  var origSyncLoop = syncLoopState;
+  syncLoopState = function () {
+    origSyncLoop();
+    syncDesktopBridgeTimer();
   };
 
   renderAllAvatars();

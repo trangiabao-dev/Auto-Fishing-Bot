@@ -17,7 +17,13 @@
     element_geo: "✨"
   };
 
-  /* ==================== LÕI LẤP LÁNH TINH LINH (STARLIGHT 0% CPU IDLE) ==================== */
+  var ALL_BUTTON_SELECTOR =
+    ".cta-btn, .tool-btn, .seg-btn, .ctrl-btn, .mini-pill-btn, .soft-chip-btn, " +
+    ".pager-btn, .mascot-play-btn, .theme-more-btn, .btn-add-fruit, .btn-restore-log, " +
+    ".tp-save, .tp-cancel, .tp-toggle-row, .theme-opt, .mascot-opt, .logstyle-opt, " +
+    ".variant-chip, .mut-pill, .char-dd-trigger, .char-dd-item, .log-tab-btn, #modal-ok, #modal-cancel";
+
+  /* ==================== LÕI LẤP LÁNH TINH LINH (0% CPU IDLE) ==================== */
   var fxCanvas = null;
   var fxCtx = null;
   var cW = 430, cH = 525;
@@ -31,7 +37,6 @@
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 
-  /* Cache bảng màu của chủ đề đang bật (tránh gọi getComputedStyle ở 60fps) */
   var cachedColors = ["#63dcff", "#fff3c4", "#ffffff"];
 
   function refreshStarlightPalette() {
@@ -132,13 +137,7 @@
       });
     }
     rings.push({
-      x: x,
-      y: y,
-      r: 3,
-      maxR: 22,
-      life: 0,
-      maxLife: 0.36,
-      color: cachedColors[0]
+      x: x, y: y, r: 3, maxR: 22, life: 0, maxLife: 0.36, color: cachedColors[0]
     });
     if (rings.length > 6) rings.shift();
     startStarlightLoop();
@@ -175,10 +174,7 @@
     for (var r = rings.length - 1; r >= 0; r--) {
       var rg = rings[r];
       rg.life += dt;
-      if (rg.life >= rg.maxLife) {
-        rings.splice(r, 1);
-        continue;
-      }
+      if (rg.life >= rg.maxLife) { rings.splice(r, 1); continue; }
       var rp = rg.life / rg.maxLife;
       var rad = rg.r + (rg.maxR - rg.r) * (1 - Math.pow(1 - rp, 2));
       fxCtx.save();
@@ -194,10 +190,7 @@
     for (var i = particles.length - 1; i >= 0; i--) {
       var p = particles[i];
       p.life += dt;
-      if (p.life >= p.maxLife) {
-        particles.splice(i, 1);
-        continue;
-      }
+      if (p.life >= p.maxLife) { particles.splice(i, 1); continue; }
       var prog = p.life / p.maxLife;
       p.vx *= 0.94;
       p.vy = p.vy * 0.94 - 8 * dt;
@@ -228,20 +221,41 @@
     }
   }
 
-  /* Cho phép các module khác (như Custom Dropdown) gọi nhẹ khi chọn nhân vật */
+  function triggerRippleOnButton(btn, clientX, clientY) {
+    if (!btn || btn.disabled) return;
+    var rect = btn.getBoundingClientRect();
+    var rip = document.createElement("span");
+    rip.className = "btn-ripple";
+    var sz = Math.max(rect.width, rect.height) * 0.55;
+    rip.style.width = sz + "px";
+    rip.style.height = sz + "px";
+    rip.style.left = (clientX - rect.left - sz * 0.5) + "px";
+    rip.style.top = (clientY - rect.top - sz * 0.5) + "px";
+    btn.appendChild(rip);
+    setTimeout(function () {
+      if (rip.parentNode) rip.parentNode.removeChild(rip);
+    }, 500);
+  }
+
+  function pulseClass(node, cls, ms) {
+    if (!node) return;
+    node.classList.remove(cls);
+    void node.offsetWidth;
+    node.classList.add(cls);
+    setTimeout(function () { node.classList.remove(cls); }, ms || 420);
+  }
+
   window.StarlightFX = {
     burst: spawnClickBurst,
     spark: spawnStar
   };
 
-  /* ==================== 1. BÁM CHUỘT TOÀN APP & BỤI SAO TINH LINH ==================== */
   if (shell) {
     refreshStarlightPalette();
 
     shell.addEventListener("pointermove", function (e) {
       if (!canAnimate()) return;
 
-      /* A. Ánh sáng viền kính bám chuột trên .card, nút chọn tên & từng mục dropdown */
       var spotTarget = e.target && e.target.closest
         ? e.target.closest(".card, .char-dd-trigger, .char-dd-item")
         : null;
@@ -251,7 +265,6 @@
         spotTarget.style.setProperty("--my", (e.clientY - sRect.top).toFixed(1) + "px");
       }
 
-      /* B. Rắc sao lấp lánh dọc quỹ đạo chuột (dày hơn nhẹ khi rê trong menu chọn tên) */
       var shRect = shell.getBoundingClientRect();
       var lx = e.clientX - shRect.left;
       var ly = e.clientY - shRect.top;
@@ -274,36 +287,35 @@
       lastTrailY = -999;
     });
 
-    /* C. Ripple nút CTA + Nổ bụi sao nhẹ khi bấm các nút điều khiển & chọn nhân vật */
+    /* Hiệu ứng bật/tắt & sóng kính đồng bộ trên TOÀN BỘ các nút */
     shell.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest(ALL_BUTTON_SELECTOR) : null;
+      if (!btn || btn.disabled) return;
+
       var shRect = shell.getBoundingClientRect();
       var lx = e.clientX - shRect.left;
       var ly = e.clientY - shRect.top;
 
-      var cta = e.target && e.target.closest ? e.target.closest(".cta-btn") : null;
-      if (cta) {
-        var rect = cta.getBoundingClientRect();
-        var rip = document.createElement("span");
-        rip.className = "btn-ripple";
-        var sz = Math.max(rect.width, rect.height) * 0.5;
-        rip.style.width = sz + "px";
-        rip.style.height = sz + "px";
-        rip.style.left = (e.clientX - rect.left - sz * 0.5) + "px";
-        rip.style.top = (e.clientY - rect.top - sz * 0.5) + "px";
-        cta.appendChild(rip);
-        setTimeout(function () {
-          if (rip.parentNode) rip.parentNode.removeChild(rip);
-        }, 480);
-        spawnClickBurst(lx, ly, 9);
+      triggerRippleOnButton(btn, e.clientX, e.clientY);
+
+      if (btn.classList.contains("tp-toggle-row")) {
+        pulseClass(btn, "fx-toggle-pop", 440);
+        spawnClickBurst(lx, ly, 7);
         return;
       }
 
-      var interactive = e.target && e.target.closest
-        ? e.target.closest(".seg-btn, .ctrl-btn, .mini-pill-btn, .soft-chip-btn, .char-dd-trigger, .char-dd-item, .tool-btn, .mascot-play-btn")
-        : null;
-      if (interactive && !interactive.disabled) {
-        spawnClickBurst(lx, ly, interactive.classList.contains("char-dd-item") ? 8 : 6);
+      if (
+        btn.classList.contains("mini-pill-btn") ||
+        btn.classList.contains("mut-pill") ||
+        btn.classList.contains("pager-btn") ||
+        btn.classList.contains("mascot-play-btn") ||
+        btn.classList.contains("tool-btn")
+      ) {
+        pulseClass(btn, "fx-btn-pop", 360);
       }
+
+      var count = btn.classList.contains("cta-btn") ? 9 : (btn.classList.contains("char-dd-item") ? 8 : 6);
+      spawnClickBurst(lx, ly, count);
     });
 
     if (typeof ResizeObserver !== "undefined") {
@@ -318,7 +330,7 @@
     });
   }
 
-  /* ==================== 2. NHỊP QUÉT SÁNG VISION & CẬP NHẬT MÀU SAO ==================== */
+  /* Quét sáng Vision & cập nhật bảng màu sao khi đổi chủ đề */
   if (heroHeader && typeof MutationObserver !== "undefined") {
     var lastThemeKey = (root.getAttribute("data-theme") || "") + ":" + (root.getAttribute("data-theme-variant") || "");
     new MutationObserver(function () {
@@ -332,7 +344,7 @@
     }).observe(root, { attributes: true, attributeFilter: ["data-theme", "data-theme-variant"] });
   }
 
-  /* ==================== 3. THƯỞNG DOPAMINE KHI ĐẾM CÁ / THU HOẠCH TĂNG ==================== */
+  /* Thưởng Dopamine khi đếm cá / thu hoạch tăng */
   var catchStreak = 0;
   if (counterPill && heroHeader && typeof MutationObserver !== "undefined") {
     new MutationObserver(function () {
@@ -350,11 +362,9 @@
 
       var badge = document.createElement("span");
       badge.className = "dopamine-float" + (isCombo ? " is-combo" : "");
-      if (isCombo) {
-        badge.textContent = (elIcon || "✨") + " COMBO x" + catchStreak + "!";
-      } else {
-        badge.textContent = "+1 " + (elIcon || (isFarm ? "🧺" : "🐟"));
-      }
+      badge.textContent = isCombo
+        ? (elIcon || "✨") + " COMBO x" + catchStreak + "!"
+        : "+1 " + (elIcon || (isFarm ? "🧺" : "🐟"));
 
       heroHeader.appendChild(badge);
       setTimeout(function () {

@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="firefly">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pet Menu</title>
+<style>
+  /* ================= 6 BASE THEME TOKENS (ĐỒNG BỘ VỚI obsidian_glass.html) ================= */
+  :root,
+  [data-theme="firefly"] {
+    --app-bg: #0c1224;
+    --surface-strong: rgba(31, 45, 82, 0.94);
+    --border-soft: rgba(148, 206, 255, 0.18);
+    --ink: #eef5ff;
+    --ink-soft: #a9c2e0;
+    --accent: #63dcff;
+    --log-rose: #ff85a3;
+    --log-rose-bg: rgba(255, 114, 148, 0.16);
+  }
+  [data-theme="sunset"] {
+    --app-bg: #1b1529;
+    --surface-strong: rgba(54, 41, 76, 0.94);
+    --border-soft: rgba(255, 196, 148, 0.18);
+    --ink: #fff4eb;
+    --ink-soft: #d9bfd2;
+    --accent: #ffb870;
+    --log-rose: #ff8ca8;
+    --log-rose-bg: rgba(255, 126, 158, 0.16);
+  }
+  [data-theme="pearl"] {
+    --app-bg: #0f1e2c;
+    --surface-strong: rgba(31, 55, 78, 0.94);
+    --border-soft: rgba(146, 236, 240, 0.18);
+    --ink: #eefbff;
+    --ink-soft: #a8cfd9;
+    --accent: #6ceae2;
+    --log-rose: #ff94b4;
+    --log-rose-bg: rgba(255, 134, 170, 0.16);
+  }
+  [data-theme="sakura_night"] {
+    --app-bg: #18111b;
+    --surface-strong: rgba(52, 36, 60, 0.94);
+    --border-soft: rgba(244, 176, 206, 0.18);
+    --ink: #fdf1f6;
+    --ink-soft: #d7bac7;
+    --accent: #f49ec0;
+    --log-rose: #ff90b0;
+    --log-rose-bg: rgba(255, 134, 168, 0.16);
+  }
+  [data-theme="moon_smoke"] {
+    --app-bg: #161222;
+    --surface-strong: rgba(45, 35, 70, 0.94);
+    --border-soft: rgba(224, 180, 246, 0.18);
+    --ink: #f8f1fc;
+    --ink-soft: #ccb8d8;
+    --accent: #eaa8f0;
+    --log-rose: #ff92b6;
+    --log-rose-bg: rgba(255, 134, 174, 0.16);
+  }
+  [data-theme="lavender_mist"] {
+    --app-bg: #201a2c;
+    --surface-strong: rgba(58, 46, 82, 0.94);
+    --border-soft: rgba(238, 190, 230, 0.20);
+    --ink: #fbf3fa;
+    --ink-soft: #d7c3de;
+    --accent: #f2aad8;
+    --log-rose: #ff98bc;
+    --log-rose-bg: rgba(255, 140, 180, 0.16);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--app-bg);
+    color: var(--ink);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 12.5px;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* Khung menu dùng đúng ngôn ngữ Obsidian Glass của #char-dd-menu */
+  .pet-menu-shell {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 2px;
+    background:
+      radial-gradient(160px circle at 15% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%),
+      color-mix(in srgb, var(--surface-strong) 94%, #080d1a);
+    border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border-soft));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    animation: menuFadeIn 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @keyframes menuFadeIn {
+    from { opacity: 0; transform: scale(0.97); }
+    to   { opacity: 1; transform: scale(1); }
+  }
+
+  .pm-item {
+    position: relative;
+    width: 100%;
+    min-height: 30px;
+    padding: 5px 10px 5px 11px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ink-soft);
+    font-family: inherit;
+    font-size: 12.2px;
+    font-weight: 550;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    transition:
+      transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1),
+      background-color 0.18s ease,
+      color 0.16s ease,
+      padding-left 0.18s ease;
+  }
+
+  /* Spotlight bám theo con trỏ chuột (đồng bộ hieu_ung_dopamine.css) */
+  .pm-item::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      95px circle at var(--mx, 50%) var(--my, 50%),
+      color-mix(in srgb, var(--accent) 28%, transparent),
+      transparent 72%
+    );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+  }
+
+  /* Vạch phát sáng bên trái khi hover / đang chọn */
+  .pm-item::after {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 6px;
+    bottom: 6px;
+    width: 2.5px;
+    border-radius: 99px;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    transform: scaleY(0);
+    opacity: 0;
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.18s ease;
+  }
+
+  .pm-item:hover {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    padding-left: 13px;
+  }
+  .pm-item:hover::before {
+    opacity: 1;
+  }
+  .pm-item:hover::after,
+  .pm-item.is-selected::after {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  .pm-item:active {
+    transform: scale(0.97);
+  }
+
+  .pm-item.is-selected {
+    color: var(--accent);
+    font-weight: 700;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    padding-left: 13px;
+  }
+
+  /* Mục nguy hiểm (Thoát hoàn toàn) */
+  .pm-item.is-danger {
+    color: var(--log-rose, #ff85a3);
+  }
+  .pm-item.is-danger::before {
+    background: radial-gradient(
+      95px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(255, 114, 148, 0.30),
+      transparent 72%
+    );
+  }
+  .pm-item.is-danger::after {
+    background: var(--log-rose, #ff85a3);
+    box-shadow: 0 0 8px var(--log-rose, #ff85a3);
+  }
+  .pm-item.is-danger:hover {
+    color: #ffd0dc;
+    background: var(--log-rose-bg, rgba(255, 114, 148, 0.18));
+  }
+
+  .pm-label {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pm-ico {
+    width: 16px;
+    text-align: center;
+    flex-shrink: 0;
+    font-size: 12.5px;
+    opacity: 0.92;
+  }
+
+  .pm-check {
+    position: relative;
+    z-index: 1;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--accent);
+    opacity: 0;
+    transform: scale(0.6);
+    transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .pm-item.is-selected .pm-check {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .pm-divider {
+    height: 1px;
+    margin: 3px 8px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--accent) 26%, var(--border-soft)) 50%,
+      transparent 100%
+    );
+    flex-shrink: 0;
+  }
+</style>
+<!-- Tự động kế thừa toàn bộ theme Cung Hoàng Đạo, Nguyên Tố & hiệu ứng Dopamine -->
+<link rel="stylesheet" href="chu_de/cung_hoang_dao/cu_giai.css" />
+<link rel="stylesheet" href="chu_de/nguyen_to/hoa.css" />
+<link rel="stylesheet" href="chu_de/nguyen_to/loi.css" />
+<link rel="stylesheet" href="chu_de/nguyen_to/thuy.css" />
+<link rel="stylesheet" href="chu_de/nguyen_to/nham.css" />
+<link rel="stylesheet" href="chu_de/nguyen_to/thao.css" />
+<link rel="stylesheet" href="chu_de/hieu_ung_dopamine.css" />
+</head>
+<body>
+<div id="pet-menu-root" class="pet-menu-shell" role="menu">
+  <!-- Nhóm 1: Chế độ di chuyển -->
+  <button class="pm-item" type="button" data-action="set_mode" data-value="free">
+    <span class="pm-label">Bay tự do toàn màn hình</span>
+    <span class="pm-check">✦</span>
+  </button>
+  <button class="pm-item" type="button" data-action="set_mode" data-value="follow">
+    <span class="pm-label">Đuổi theo chuột (Chơi đùa)</span>
+    <span class="pm-check">✦</span>
+  </button>
+  <button class="pm-item" type="button" data-action="set_mode" data-value="region">
+    <span class="pm-label">Khoanh vùng bay (Kéo chuột)</span>
+    <span class="pm-check">✦</span>
+  </button>
+  <button class="pm-item" type="button" data-action="set_mode" data-value="idle">
+    <span class="pm-label">Đứng yên (Kéo · chọc ghẹo)</span>
+    <span class="pm-check">✦</span>
+  </button>
+
+  <div class="pm-divider"></div>
+
+  <!-- Nhóm 2: Hành động tương tác -->
+  <button class="pm-item" type="button" data-action="pet_action" data-value="elemental_cast">
+    <span class="pm-label"><span class="pm-ico">✨</span>Tung chiêu nguyên tố</span>
+  </button>
+  <button class="pm-item" type="button" data-action="pet_action" data-value="celebrate">
+    <span class="pm-label"><span class="pm-ico">🎵</span>Ăn mừng / Xoay vòng</span>
+  </button>
+  <button class="pm-item" type="button" data-action="pet_action" data-value="sneeze">
+    <span class="pm-label"><span class="pm-ico">💫</span>Hắt xì vui nhộn</span>
+  </button>
+
+  <div class="pm-divider"></div>
+
+  <!-- Nhóm 3: Điều khiển hệ thống -->
+  <button class="pm-item" type="button" data-action="open_app" data-value="">
+    <span class="pm-label">Mở bảng điều khiển</span>
+  </button>
+  <button class="pm-item" type="button" data-action="disable_pet" data-value="">
+    <span class="pm-label">Thu pet về trong app</span>
+  </button>
+  <button class="pm-item is-danger" type="button" data-action="exit_app" data-value="">
+    <span class="pm-label">Thoát hoàn toàn</span>
+  </button>
+</div>
+
+<script>
+(function () {
+  var VARIANT_MAP_KEY = "af_ui_theme_variants_v26";
+  var rootEl = document.documentElement;
+  var menuRoot = document.getElementById("pet-menu-root");
+  var items = Array.prototype.slice.call(document.querySelectorAll(".pm-item"));
+  var locked = false;
+
+  function applyThemeVariant(themeId) {
+    try {
+      var raw = localStorage.getItem(VARIANT_MAP_KEY);
+      if (raw) {
+        var mapObj = JSON.parse(raw);
+        if (mapObj && mapObj[themeId]) {
+          rootEl.setAttribute("data-theme-variant", mapObj[themeId]);
+          return;
+        }
+      }
+    } catch (e) {}
+    rootEl.removeAttribute("data-theme-variant");
+  }
+
+  window.updatePetMenuState = function (st) {
+    if (!st) return;
+    locked = false;
+    var theme = st.theme || "firefly";
+    rootEl.setAttribute("data-theme", theme);
+    applyThemeVariant(theme);
+
+    if (Array.isArray(st.accent_rgb) && st.accent_rgb.length === 3) {
+      rootEl.style.setProperty("--fallback-accent", "rgb(" + st.accent_rgb.join(",") + ")");
+    }
+
+    var mode = st.mode || "free";
+    for (var i = 0; i < items.length; i++) {
+      var btn = items[i];
+      var isModeBtn = btn.getAttribute("data-action") === "set_mode";
+      btn.classList.toggle("is-selected", isModeBtn && btn.getAttribute("data-value") === mode);
+    }
+
+    /* Chạy lại hiệu ứng mở mượt mỗi lần bật menu */
+    menuRoot.style.animation = "none";
+    void menuRoot.offsetWidth;
+    menuRoot.style.animation = "";
+  };
+
+  function spawnRipple(btn, clientX, clientY) {
+    var rect = btn.getBoundingClientRect();
+    var size = Math.max(rect.width, rect.height);
+    var rip = document.createElement("span");
+    rip.className = "btn-ripple";
+    rip.style.width = size + "px";
+    rip.style.height = size + "px";
+    rip.style.left = (clientX - rect.left - size / 2) + "px";
+    rip.style.top = (clientY - rect.top - size / 2) + "px";
+    btn.appendChild(rip);
+    setTimeout(function () { rip.remove(); }, 480);
+  }
+
+  items.forEach(function (btn) {
+    btn.addEventListener("pointermove", function (e) {
+      var rect = btn.getBoundingClientRect();
+      btn.style.setProperty("--mx", (e.clientX - rect.left) + "px");
+      btn.style.setProperty("--my", (e.clientY - rect.top) + "px");
+    });
+
+    btn.addEventListener("pointerdown", function (e) {
+      spawnRipple(btn, e.clientX, e.clientY);
+    });
+
+    btn.addEventListener("click", function () {
+      if (locked) return;
+      locked = true;
+      var action = btn.getAttribute("data-action") || "";
+      var value = btn.getAttribute("data-value") || "";
+      setTimeout(function () {
+        try {
+          if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.execute === "function") {
+            window.pywebview.api.execute(action, value);
+          }
+        } catch (err) {}
+      }, 65);
+    });
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      try {
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.dismiss === "function") {
+          window.pywebview.api.dismiss();
+        }
+      } catch (err) {}
+    }
+  });
+
+  /* Chặn menu chuột phải mặc định của Edge WebView2 bên trong chính popup */
+  document.addEventListener("contextmenu", function (e) {
+    e.preventDefault();
+  });
+
+  function hydrateInitial() {
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_state === "function") {
+        Promise.resolve(window.pywebview.api.get_state()).then(window.updatePetMenuState);
+      }
+    } catch (e) {}
+  }
+
+  window.addEventListener("pywebviewready", hydrateInitial);
+  hydrateInitial();
+})();
+</script>
+</body>
+</html>

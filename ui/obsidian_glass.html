@@ -4,7 +4,6 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>AUTO FISHING PRO v2.6</title>
-<link rel="stylesheet" href="chu_de/hieu_ung_dopamine.css" />
 <style>
   /* ================= DESIGN TOKENS & 6 DARK COZY THEMES ================= */
 
@@ -2456,8 +2455,52 @@
     display: block;
   }
 
-  [data-mascots="off"] #mascot-canvas {
+  [data-mascots="off"] #mascot-canvas,
+  [data-desktop-pet="on"] #mascot-canvas {
     display: none !important;
+  }
+
+  .tp-desktop-pet-box {
+    margin-top: 6px;
+    padding: 9px 10px;
+    border-radius: 13px;
+    border: 1px solid var(--border-soft);
+    background: var(--surface-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .tp-scale-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 2px;
+  }
+  .tp-scale-label {
+    font-size: 11px;
+    color: var(--ink-soft);
+    min-width: 66px;
+    white-space: nowrap;
+  }
+  .tp-scale-label strong {
+    color: var(--ink);
+  }
+  .tp-scale-range {
+    flex: 1;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .tp-pet-mode-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .pager-btn.is-active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 
   #app-shell.mascot-hover {
@@ -2515,6 +2558,32 @@
 
   [data-mascots="off"] .mascot-play-btn {
     display: none !important;
+  }
+
+  #btn-mascot-play {
+    max-width: 112px;
+    opacity: 1;
+    transform: scale(1) translateX(0);
+    transform-origin: right center;
+    transition:
+      max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+      padding-left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+      padding-right 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+      margin-left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.24s ease,
+      transform 0.30s cubic-bezier(0.34, 1.38, 0.64, 1),
+      filter 0.18s ease,
+      box-shadow 0.20s ease;
+  }
+  #btn-mascot-play.is-collapsed {
+    max-width: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    margin-left: -6px !important;
+    opacity: 0 !important;
+    transform: scale(0.74) translateX(10px);
+    pointer-events: none;
+    box-shadow: none !important;
   }
 
   /* ================= MASCOT TOGGLE IN THEME PANEL ================= */
@@ -3294,6 +3363,7 @@
 <link rel="stylesheet" href="chu_de/nguyen_to/thuy.css" />
 <link rel="stylesheet" href="chu_de/nguyen_to/nham.css" />
 <link rel="stylesheet" href="chu_de/nguyen_to/thao.css" />
+<link rel="stylesheet" href="chu_de/hieu_ung_dopamine.css" />
 </head>
 <body>
 <div id="app-shell" data-pond="idle" data-running="false">
@@ -3676,6 +3746,7 @@
        <button id="tab-farm" class="seg-btn" type="button">Nông Trại (F5/F6)</button>
      </div>
      <button id="btn-mascot-play" class="mascot-play-btn" type="button" title="Gọi bé &amp; Tương tác">✨ Chơi</button>
+     <button id="btn-mascot-popout" class="mascot-play-btn" type="button" title="Cho pet bay ra ngoài màn hình / Thu về app">↗ Ra ngoài</button>
    </div>
 
       <div id="cta-fishing" class="cta-row">
@@ -3879,6 +3950,37 @@
               <button id="btn-mascot-prev" class="pager-btn" type="button">‹ Trước</button>
               <span id="mascot-page-info" class="pager-info">Trang 1 / 2</span>
               <button id="btn-mascot-next" class="pager-btn" type="button">Sau ›</button>
+            </div>
+
+            <div class="tp-desktop-pet-box">
+              <button id="btn-toggle-desktop-pet" class="tp-toggle-row" type="button" role="switch" aria-checked="false">
+                <span class="tp-toggle-info">
+                  <span class="tp-toggle-title">Pet bay ngoài màn hình</span>
+                  <span id="tp-desktop-pet-desc" class="tp-toggle-desc">Đang tắt · Kéo cỡ pet để xem trước rồi bấm Lưu để bé bay ra</span>
+                </span>
+                <span class="tp-switch" aria-hidden="true"></span>
+              </button>
+
+              <div class="tp-scale-row">
+                <span class="tp-scale-label">Cỡ Pet: <strong id="lbl-desktop-pet-scale">1.0x</strong></span>
+                <input id="rng-desktop-pet-scale" class="tp-scale-range" type="range" min="0.6" max="2.0" step="0.1" value="1.0" />
+              </div>
+
+              <div class="tp-pet-mode-row">
+                <button id="btn-pet-mode-free" class="pager-btn is-active" type="button">Bay tự do</button>
+                <button id="btn-pet-mode-follow" class="pager-btn" type="button">Đuổi chuột</button>
+                <button id="btn-pet-mode-region" class="pager-btn" type="button">Khoanh vùng</button>
+                <button id="btn-pet-mode-idle" class="pager-btn" type="button">Đứng yên</button>
+                <button id="btn-hide-to-tray" class="pager-btn" type="button" style="margin-left:auto;">Ẩn xuống khay</button>
+              </div>
+
+              <button id="btn-toggle-win-startup" class="tp-toggle-row" type="button" role="switch" aria-checked="false">
+                <span class="tp-toggle-info">
+                  <span class="tp-toggle-title">Tự mở Pet khi bật máy</span>
+                  <span id="tp-win-startup-desc" class="tp-toggle-desc">Chạy nền cùng Windows Startup (--tray)</span>
+                </span>
+                <span class="tp-switch" aria-hidden="true"></span>
+              </button>
             </div>
           </div>
         </div>
@@ -4668,6 +4770,7 @@
     panel.classList.add("open");
     panel.setAttribute("aria-hidden", "false");
     btnTheme.classList.add("active-theme");
+    if (window.__onThemePanelOpenDesktopPet) window.__onThemePanelOpenDesktopPet();
   }
 
   function closePanel(revert) {
@@ -4678,6 +4781,7 @@
     }
     if (revert) {
       applyVisuals(savedTheme, savedLog, savedMascots, savedMascotId, savedMascotTint);
+      if (window.__onThemePanelCancelDesktopPet) window.__onThemePanelCancelDesktopPet();
     }
     panel.classList.remove("open");
     panel.setAttribute("aria-hidden", "true");
@@ -4933,6 +5037,7 @@
 
       applyVisuals(savedTheme, savedLog, savedMascots, savedMascotId, savedMascotTint);
       syncPrefsToPython(savedTheme, savedLog, null, savedMascots, savedMascotId, savedMascotTint);
+      if (window.__onThemePanelSaveDesktopPet) window.__onThemePanelSaveDesktopPet();
       closePanel(false);
       flashSavedNote("Đã lưu giao diện");
     });
@@ -4986,6 +5091,9 @@
     }
     if (snap.ui_face_config && window.MascotFaceManager && typeof window.MascotFaceManager.importConfig === "function") {
       window.MascotFaceManager.importConfig(snap.ui_face_config, true);
+    }
+    if (typeof window.syncDesktopPetUi === "function") {
+      window.syncDesktopPetUi(snap);
     }
   };
 
@@ -5062,6 +5170,264 @@
   }
   document.addEventListener("visibilitychange", syncVisibility);
   syncVisibility();
+  /* --- Desktop Pet & Background Tray Controls (Single Clean Instance) --- */
+  (function initDesktopPetControls() {
+    var btnTogglePet = document.getElementById("btn-toggle-desktop-pet");
+    var descDesktopPet = document.getElementById("tp-desktop-pet-desc");
+    var btnPopout = document.getElementById("btn-mascot-popout");
+    var btnPlayInApp = document.getElementById("btn-mascot-play");
+    var rngScale = document.getElementById("rng-desktop-pet-scale");
+    var lblScale = document.getElementById("lbl-desktop-pet-scale");
+    var btnFree = document.getElementById("btn-pet-mode-free");
+    var btnFollow = document.getElementById("btn-pet-mode-follow");
+    var btnReg = document.getElementById("btn-pet-mode-region");
+    var btnIdle = document.getElementById("btn-pet-mode-idle");
+    var btnTray = document.getElementById("btn-hide-to-tray");
+    var btnStartup = document.getElementById("btn-toggle-win-startup");
+    var descStartup = document.getElementById("tp-win-startup-desc");
+
+    var savedDesktopPet = false;
+    var desktopWindowActive = false;
+    var savedPetScale = 1.0;
+    var savedPetMode = "free";
+    var savedStartup = false;
+
+    var draftDesktopPet = false;
+    var draftPetScale = 1.0;
+    var draftPetMode = "free";
+    var draftStartup = false;
+
+    function callPetApi(name) {
+      try {
+        var api = window.pywebview && window.pywebview.api;
+        if (!api || typeof api[name] !== "function") return Promise.resolve(null);
+        return Promise.resolve(api[name].apply(api, Array.prototype.slice.call(arguments, 1)));
+      } catch (e) {
+        return Promise.resolve(null);
+      }
+    }
+
+    function paintDraftUi() {
+      if (btnTogglePet) {
+        btnTogglePet.classList.toggle("is-on", !!draftDesktopPet);
+        btnTogglePet.setAttribute("aria-checked", draftDesktopPet ? "true" : "false");
+      }
+      if (descDesktopPet) {
+        descDesktopPet.textContent = draftDesktopPet
+          ? "Đang bật · Bấm Lưu giao diện để bé bay ra ngoài màn hình"
+          : "Đang tắt · Kéo cỡ pet để xem trước rồi bấm Lưu để bé bay ra";
+      }
+      if (rngScale) rngScale.value = String(draftPetScale);
+      if (lblScale) lblScale.textContent = Number(draftPetScale).toFixed(1) + "x";
+
+      var modeMap = { free: btnFree, follow: btnFollow, region: btnReg, idle: btnIdle };
+      ["free", "follow", "region", "idle"].forEach(function (k) {
+        if (modeMap[k]) modeMap[k].classList.toggle("is-active", k === draftPetMode);
+      });
+
+      if (btnStartup) {
+        btnStartup.classList.toggle("is-on", !!draftStartup);
+        btnStartup.setAttribute("aria-checked", draftStartup ? "true" : "false");
+      }
+      if (descStartup) {
+        descStartup.textContent = draftStartup
+          ? "Đang bật: Tự mở Pet chạy nền khi bật Windows"
+          : "Đang tắt: Không tự khởi động cùng Windows";
+      }
+    }
+
+    var lastAppliedReturnSeq = 0;
+
+    function paintLiveOuterUi() {
+      root.setAttribute("data-desktop-pet", desktopWindowActive ? "on" : "off");
+      if (btnPopout) {
+        btnPopout.textContent = savedDesktopPet ? "↙ Thu về" : "↗ Ra ngoài";
+        btnPopout.classList.toggle("is-outside", !!savedDesktopPet);
+      }
+      if (btnPlayInApp) {
+        var hidePlay = !!(savedDesktopPet || desktopWindowActive);
+        btnPlayInApp.classList.remove("hidden");
+        btnPlayInApp.classList.toggle("is-collapsed", hidePlay);
+        btnPlayInApp.setAttribute("aria-hidden", hidePlay ? "true" : "false");
+        btnPlayInApp.tabIndex = hidePlay ? -1 : 0;
+      }
+    }
+
+    function getAnchor() {
+      if (window.MascotDesktopBridge && typeof window.MascotDesktopBridge.getHandoffAnchor === "function") {
+        return window.MascotDesktopBridge.getHandoffAnchor();
+      }
+      return null;
+    }
+
+    function applyDesktopPetArrival(info) {
+      if (savedDesktopPet) return;
+      if (info && typeof info.seq === "number") {
+        if (info.seq <= lastAppliedReturnSeq) {
+          if (desktopWindowActive) {
+            desktopWindowActive = false;
+            paintLiveOuterUi();
+          }
+          return;
+        }
+        lastAppliedReturnSeq = info.seq;
+      }
+      if (info && window.MascotDesktopBridge && typeof window.MascotDesktopBridge.receiveReturnNormalized === "function") {
+        window.MascotDesktopBridge.receiveReturnNormalized(
+          info.norm_x,
+          info.norm_y,
+          info.yaw,
+          info.vx,
+          info.vy
+        );
+      }
+      desktopWindowActive = false;
+      paintLiveOuterUi();
+    }
+
+    function commitDesktopPet(enabled, scale, mode, startup) {
+      var wantOn = !!enabled;
+      var launchingFromApp = !desktopWindowActive && wantOn;
+      var anchor = launchingFromApp ? getAnchor() : null;
+
+      savedDesktopPet = wantOn;
+      savedPetScale = Number(scale) || 1.0;
+      savedPetMode = mode || "free";
+      savedStartup = !!startup;
+      draftDesktopPet = savedDesktopPet;
+      draftPetScale = savedPetScale;
+      draftPetMode = savedPetMode;
+      draftStartup = savedStartup;
+
+      if (wantOn) {
+        desktopWindowActive = true;
+      }
+
+      if (window.MascotDesktopBridge) {
+        window.MascotDesktopBridge.setPreviewScale(savedPetScale, false);
+      }
+      paintLiveOuterUi();
+      paintDraftUi();
+      return callPetApi("set_desktop_pet", savedDesktopPet, savedPetScale, savedPetMode, null, savedStartup, anchor).then(function (res) {
+        if (res && typeof res.desktop_pet_window_active === "boolean") {
+          if (!res.desktop_pet_window_active && res.return_anchor) {
+            applyDesktopPetArrival(res.return_anchor);
+          } else {
+            desktopWindowActive = res.desktop_pet_window_active;
+            paintLiveOuterUi();
+          }
+        } else if (!res) {
+          desktopWindowActive = savedDesktopPet;
+          paintLiveOuterUi();
+        }
+        return res;
+      });
+    }
+
+    window.__onDesktopPetArrived = applyDesktopPetArrival;
+
+    window.syncDesktopPetUi = function (st) {
+      if (!st) return;
+      if (typeof st.desktop_pet_enabled === "boolean") {
+        savedDesktopPet = st.desktop_pet_enabled;
+        if (!panel.classList.contains("open")) draftDesktopPet = savedDesktopPet;
+      }
+      if (typeof st.desktop_pet_window_active === "boolean") {
+        if (!st.desktop_pet_window_active && st.return_anchor && !savedDesktopPet) {
+          applyDesktopPetArrival(st.return_anchor);
+        } else {
+          desktopWindowActive = st.desktop_pet_window_active;
+        }
+      } else if (typeof st.desktop_pet_enabled === "boolean") {
+        desktopWindowActive = st.desktop_pet_enabled;
+      }
+      if (typeof st.desktop_pet_scale === "number") {
+        savedPetScale = st.desktop_pet_scale;
+        if (!panel.classList.contains("open")) {
+          draftPetScale = savedPetScale;
+          if (window.MascotDesktopBridge) window.MascotDesktopBridge.setPreviewScale(savedPetScale, false);
+        }
+      }
+      if (st.desktop_pet_mode) {
+        savedPetMode = st.desktop_pet_mode;
+        if (!panel.classList.contains("open")) draftPetMode = savedPetMode;
+      }
+      if (typeof st.windows_startup === "boolean") {
+        savedStartup = st.windows_startup;
+        if (!panel.classList.contains("open")) draftStartup = savedStartup;
+      }
+      paintLiveOuterUi();
+      paintDraftUi();
+    };
+
+    window.__onThemePanelOpenDesktopPet = function () {
+      draftDesktopPet = savedDesktopPet;
+      draftPetScale = savedPetScale;
+      draftPetMode = savedPetMode;
+      draftStartup = savedStartup;
+      paintDraftUi();
+    };
+
+    window.__onThemePanelSaveDesktopPet = function () {
+      if (
+        draftDesktopPet !== savedDesktopPet ||
+        Math.abs(draftPetScale - savedPetScale) > 0.01 ||
+        draftPetMode !== savedPetMode ||
+        draftStartup !== savedStartup
+      ) {
+        commitDesktopPet(draftDesktopPet, draftPetScale, draftPetMode, draftStartup);
+      }
+    };
+
+    window.__onThemePanelCancelDesktopPet = function () {
+      draftDesktopPet = savedDesktopPet;
+      draftPetScale = savedPetScale;
+      draftPetMode = savedPetMode;
+      draftStartup = savedStartup;
+      if (window.MascotDesktopBridge) window.MascotDesktopBridge.setPreviewScale(savedPetScale, false);
+      paintDraftUi();
+    };
+
+    if (btnTogglePet) btnTogglePet.addEventListener("click", function () { draftDesktopPet = !draftDesktopPet; paintDraftUi(); });
+    if (btnPopout) btnPopout.addEventListener("click", function () { commitDesktopPet(!savedDesktopPet, savedPetScale, savedPetMode, savedStartup); });
+
+    if (rngScale) {
+      rngScale.addEventListener("input", function () {
+        draftPetScale = Number(rngScale.value) || 1.0;
+        if (lblScale) lblScale.textContent = draftPetScale.toFixed(1) + "x";
+        if (window.MascotDesktopBridge) {
+          /* Thu phóng mượt bằng lò xo (0 ghi ổ đĩa, 0 giật khung) */
+          window.MascotDesktopBridge.setPreviewScale(draftPetScale, !savedDesktopPet);
+        }
+        if (savedDesktopPet) {
+          /* Chỉ cập nhật biến RAM trên Python (0ms ghi đĩa) */
+          callPetApi("set_desktop_pet_live_scale", draftPetScale);
+        }
+      });
+      rngScale.addEventListener("change", function () {
+        if (savedDesktopPet) {
+          savedPetScale = draftPetScale;
+          callPetApi("set_desktop_pet", null, draftPetScale, null, null, null, null);
+        }
+      });
+    }
+
+    if (btnFree) btnFree.addEventListener("click", function () { draftPetMode = "free"; draftDesktopPet = true; paintDraftUi(); });
+    if (btnFollow) btnFollow.addEventListener("click", function () { draftPetMode = "follow"; draftDesktopPet = true; paintDraftUi(); });
+    if (btnIdle) btnIdle.addEventListener("click", function () { draftPetMode = "idle"; draftDesktopPet = true; paintDraftUi(); });
+    if (btnReg) btnReg.addEventListener("click", function () { draftPetMode = "region"; draftDesktopPet = true; paintDraftUi(); callPetApi("open_desktop_pet_region_selector"); });
+    if (btnTray) {
+      btnTray.addEventListener("click", function () {
+        if (draftDesktopPet && !savedDesktopPet) commitDesktopPet(true, draftPetScale, draftPetMode, draftStartup);
+        callPetApi("minimize_to_tray");
+      });
+    }
+    if (btnStartup) btnStartup.addEventListener("click", function () { draftStartup = !draftStartup; paintDraftUi(); });
+
+    paintLiveOuterUi();
+    paintDraftUi();
+  })();
+
 })();
 </script>
 
@@ -6047,6 +6413,12 @@
       case "mini_changed":
         appState.is_mini = !!ev.is_mini;
         renderWindowFlags();
+        break;
+
+      case "desktop_pet_changed":
+        if (typeof window.syncDesktopPetUi === "function") {
+          window.syncDesktopPetUi(ev);
+        }
         break;
 
       case "auto_clear":

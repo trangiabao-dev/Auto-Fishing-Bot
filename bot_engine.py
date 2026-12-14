@@ -22,6 +22,7 @@ from core.progress_watchdog import ProgressWatchdog
 from core.bite_detector import BiteDetector
 from core.bite_policy import TriggerPolicy
 from core.cast_button_guard import CastButtonGuard
+from core.desktop_pet_avoid import is_pet_overlapping_head_roi
 from core.missed_catch_logger import MissedCatchLogger
 import os
 import cv2
@@ -149,6 +150,8 @@ class BotEngine:
         self._last_head_frame_at_bite: Optional[np.ndarray] = None
         self._last_bite_score: float = 0.0
         self._last_bite_tpl: str = "N/A"
+        self.current_head_roi: Optional[Tuple[int, int, int, int]] = None
+        self.pet_rect_provider: Optional[Callable[[], Optional[Rect]]] = None
 
     def set_control_mode(self, mode: str) -> None:
         """Switches between 'pc_keyboard' (DirectInput F/Space) and 'emulator_click' (LDPlayer safe click)."""
@@ -725,6 +728,8 @@ class BotEngine:
     def _set_state(self, new_state: BotState):
         prev_state = self.state
         self.state = new_state
+        if new_state != BotState.STAGE_2:
+            self.current_head_roi = None
         if getattr(self, "audit_logger", None) is not None:
             try:
                 self.audit_logger.set_context(
@@ -1381,6 +1386,9 @@ class BotEngine:
                                 time.sleep(fast_scan_interval)
                                 continue
 
+                        if effective_region is not None:
+                            self.current_head_roi = effective_region
+
                         frame, offset = self.capturer.capture(effective_region)
                         last_head_frame = frame
 
@@ -1550,6 +1558,11 @@ class BotEngine:
                             self._log(f" -> [F3] Đã lưu bằng chứng vào: {folder}")
 
                         if match2.found:
+                            pet_box = self.pet_rect_provider() if callable(self.pet_rect_provider) else None
+                            if pet_box is not None and is_pet_overlapping_head_roi(pet_box, effective_region):
+                                self._log(" -> [BẢO VỆ PET] Pet đang nằm trong vùng đầu và tự chạy ra -> Bỏ qua nhịp giật để không giật nhầm!")
+                                time.sleep(fast_scan_interval)
+                                continue
                             self._reel_det_agreed = self.bite_policy.detector_recent(time.time())
                             self._last_head_frame_at_bite = frame.copy() if frame is not None else None
                             self._last_bite_score = match2.confidence

@@ -17,6 +17,17 @@ import logging
 import logging.handlers
 import math
 import os
+
+_WV2_BG_FLAGS = (
+    "--disable-features=CalculateNativeWinOcclusion "
+    "--disable-background-timer-throttling "
+    "--disable-renderer-backgrounding "
+    "--disable-backgrounding-occluded-windows"
+)
+_cur_wv2 = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "").strip()
+if "--disable-background-timer-throttling" not in _cur_wv2:
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"{_cur_wv2} {_WV2_BG_FLAGS}".strip()
+
 import pathlib
 import platform
 import queue

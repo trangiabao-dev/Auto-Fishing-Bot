@@ -62,18 +62,18 @@
     "control_mode": "pc_keyboard"
   },
   "ui": {
-    "theme": "element_pyro",
+    "theme": "moon_smoke",
     "logstyle": "dot",
     "farm_log_hidden": true,
     "mascots": true,
-    "mascot_id": "hoa_tinh_linh",
+    "mascot_id": "electro_cloud",
     "mascot_tint": true,
     "face_config": {
       "activeSlot": "custom_1",
       "slots": {
         "custom_1": {
           "name": "Tùy chỉnh 1",
-          "style": "mochi",
+          "style": "auto",
           "map": {
             "normal": "normal",
             "affection": "happy",
@@ -86,6 +86,15 @@
           }
         }
       }
-    }
+    },
+    "desktop_pet_enabled": true,
+    "desktop_pet_scale": 1.5,
+    "desktop_pet_mode": "follow",
+    "desktop_pet_region": [
+      1512,
+      678,
+      407,
+      340
+    ]
   }
 }

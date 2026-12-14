@@ -1,26 +1,56 @@
+import base64
 import ctypes
 import json
 import os
+
+_WV2_BG_FLAGS = (
+    "--disable-features=CalculateNativeWinOcclusion "
+    "--disable-background-timer-throttling "
+    "--disable-renderer-backgrounding "
+    "--disable-backgrounding-occluded-windows"
+)
+_cur_wv2 = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "").strip()
+if "--disable-background-timer-throttling" not in _cur_wv2:
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"{_cur_wv2} {_WV2_BG_FLAGS}".strip()
+
 import queue
 import re
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from bot_engine import BotEngine, BotState
 from core.audit_logger import AuditLogger
+from core.desktop_pet_avoid import (
+    PetPhysicsState,
+    build_fishing_avoid_rects,
+    eval_app_edge_relation,
+    step_pet_physics,
+)
 from core.farm_config_manager import FarmConfigManager
 from core.farm_engine import FarmEngine, FarmState
+from core.geometry import Rect
 from core.hotkey_manager import HotkeyManager, is_game_or_emulator_foreground
 from core.path_utils import get_logs_dir
+from core.startup_win32 import is_windows_startup_enabled, set_windows_startup
 from core.updater import GitHubUpdater
 from ui.window_win32 import (
+    WinFormsTrayAndOverlayHost,
+    activate_window_foreground,
     apply_windows11_rounded_corners,
     ensure_desktop_shortcut,
+    get_cursor_pos,
+    get_foreground_perch_rect,
+    get_primary_screen_wh,
     get_window_hwnd,
+    get_window_rect,
+    move_window_pos,
     set_app_user_model_id,
+    set_high_res_timer,
+    set_tool_window_style,
     set_window_icon,
     set_window_opacity,
     set_window_topmost,
@@ -40,6 +70,23 @@ os.chdir(BASE_DIR)
 EXPANDED_SIZE: Tuple[int, int] = (430, 525)
 MINI_SIZE: Tuple[int, int] = (430, 228)
 
+_THEME_ACCENT_RGB: Dict[str, Tuple[int, int, int]] = {
+    "firefly": (99, 220, 255),
+    "sunset": (255, 184, 112),
+    "pearl": (108, 234, 226),
+    "sakura_night": (244, 158, 192),
+    "moon_smoke": (234, 168, 240),
+    "lavender_mist": (242, 170, 216),
+    "zodiac_cancer": (139, 232, 255),
+    "element_pyro": (255, 146, 92),
+    "element_electro": (196, 156, 255),
+    "element_hydro": (110, 214, 255),
+    "element_geo": (245, 204, 108),
+    "element_dendro": (164, 240, 130),
+    "element_cryo": (156, 226, 255),
+    "element_anemo": (116, 236, 210),
+}
+
 
 def get_app_icon_path() -> str:
     """Returns absolute path to assets/app_icon.ico across dev, onedir, and onefile builds."""
@@ -49,6 +96,7 @@ def get_app_icon_path() -> str:
         if os.path.isfile(bundled):
             return bundled
     return os.path.join(BASE_DIR, "assets", "app_icon.ico")
+
 
 def _discover_ui_themes() -> set:
     """Auto-discovers theme IDs from all CSS files under ui/chu_de/ recursively."""
@@ -120,6 +168,7 @@ def _discover_ui_mascots() -> set:
 
 VALID_UI_MASCOTS = _discover_ui_mascots()
 VALID_FACE_SLOT_IDS = ("custom_1", "custom_2", "custom_3")
+VALID_PET_MODES = ("free", "follow", "region", "idle")
 
 
 def _sanitize_face_config(raw: Any) -> Dict[str, Any]:
@@ -230,6 +279,52 @@ class BotAppController:
         self.ui_mascot_id: str = saved_mascot_id if saved_mascot_id in VALID_UI_MASCOTS else "auto"
         self.ui_mascot_tint: bool = bool(ui_cfg.get("mascot_tint", False))
         self.ui_face_config: Dict[str, Any] = _sanitize_face_config(ui_cfg.get("face_config"))
+        self.desktop_pet_enabled: bool = bool(ui_cfg.get("desktop_pet_enabled", False))
+        self.desktop_pet_scale: float = max(0.6, min(2.0, float(ui_cfg.get("desktop_pet_scale", 1.0))))
+        pet_mode = str(ui_cfg.get("desktop_pet_mode", "free"))
+        self.desktop_pet_mode: str = pet_mode if pet_mode in VALID_PET_MODES else "free"
+        raw_reg = ui_cfg.get("desktop_pet_region")
+        self.desktop_pet_region: Optional[List[int]] = (
+            [int(raw_reg[0]), int(raw_reg[1]), max(80, int(raw_reg[2])), max(80, int(raw_reg[3]))]
+            if isinstance(raw_reg, (list, tuple)) and len(raw_reg) == 4
+            else None
+        )
+        self.windows_startup: bool = is_windows_startup_enabled()
+        self.is_in_tray: bool = False
+        self._force_exiting: bool = False
+
+        sw0, sh0 = get_primary_screen_wh()
+        init_reg = Rect(*self.desktop_pet_region) if self.desktop_pet_region is not None else None
+        self.desktop_pet_phase: str = "outside" if self.desktop_pet_enabled else "in_app"
+        self._pet_last_bonk_at: float = 0.0
+        self._pet_app_edge_signed: float = 999.0 if self.desktop_pet_enabled else -60.0
+        self._pet_return_seq: int = 0
+        self._pet_last_return_anchor: Optional[Dict[str, Any]] = None
+        self._pet_phys = PetPhysicsState(
+            x=float(sw0 * 0.78),
+            y=float(sh0 * 0.25),
+            tx=float(sw0 * 0.60),
+            ty=float(sh0 * 0.30),
+            mode=self.desktop_pet_mode,
+            flight_region=init_reg,
+            phase=self.desktop_pet_phase,
+        )
+        self._pet_drag_anchor: Tuple[int, int, float, float] = (0, 0, 0.0, 0.0)
+        self._pet_lock = threading.Lock()
+        self._on_pet_sync: Optional[Callable[[bool], None]] = None
+        self._on_pet_raise: Optional[Callable[[], None]] = None
+        self._on_pet_arrived: Optional[Callable[[float, float, int, float, float], None]] = None
+        self._on_pet_menu: Optional[Callable[[int, int, str], None]] = None
+        self._on_pet_region_select: Optional[Callable[[], None]] = None
+        self._on_main_rect: Optional[Callable[[], Optional[Tuple[int, int, int, int]]]] = None
+        self._on_pet_png_frame: Optional[Callable[..., None]] = None
+        self._on_pet_happy: Optional[Callable[[], float]] = None
+        self._last_canvas_frame_at: float = 0.0
+        self._js_pet_frame_ready: bool = False
+        self._pet_enabled_at: float = time.perf_counter() if self.desktop_pet_enabled else 0.0
+        self._pet_idle_sleepy: bool = False
+        self._pet_action_seq: int = 0
+        self._pet_action_type: str = ""
 
         self.active_mode: str = "FISHING"
         self.is_mini: bool = False
@@ -290,6 +385,7 @@ class BotAppController:
         )
         self.engine.audit_logger = self.audit_logger
         self.farm_engine.audit_logger = self.audit_logger
+        self.engine.pet_rect_provider = self.get_pet_screen_rect
 
         self.hotkey_mgr = HotkeyManager()
         self._setup_hotkeys()
@@ -387,6 +483,9 @@ class BotAppController:
             for r in self.farm_cfg_mgr.list_rules()
         ]
 
+    def get_theme_accent_rgb(self) -> Tuple[int, int, int]:
+        return _THEME_ACCENT_RGB.get(self.ui_theme, (255, 146, 92))
+
     def get_initial_state(self) -> Dict[str, Any]:
         """Returns complete initial snapshot to hydrate the Obsidian Glass UI."""
         return {
@@ -397,6 +496,13 @@ class BotAppController:
             "ui_mascot_id": self.ui_mascot_id,
             "ui_mascot_tint": self.ui_mascot_tint,
             "ui_face_config": self.ui_face_config,
+            "desktop_pet_enabled": self.desktop_pet_enabled,
+            "desktop_pet_phase": self.desktop_pet_phase,
+            "desktop_pet_window_active": self.desktop_pet_phase != "in_app",
+            "desktop_pet_scale": self.desktop_pet_scale,
+            "desktop_pet_mode": self.desktop_pet_mode,
+            "desktop_pet_region": self.desktop_pet_region,
+            "windows_startup": self.windows_startup,
             "active_mode": self.active_mode,
             "is_mini": self.is_mini,
             "is_topmost": self.is_topmost,
@@ -415,7 +521,6 @@ class BotAppController:
             "farm_auto_sell": bool(self.farm_cfg_mgr.auto_sell),
             "fishing_state": self.engine.state.name,
             "farm_state": self.farm_engine.state.name,
-            
         }
 
     def save_ui_prefs(
@@ -506,14 +611,435 @@ class BotAppController:
         if self._on_minimize is not None:
             self._on_minimize()
 
+    def minimize_to_tray(self) -> Dict[str, Any]:
+        self.is_in_tray = True
+        if self._on_hide is not None:
+            self._on_hide()
+        return {"ok": True, "is_in_tray": True}
+
+    def restore_from_tray(self) -> Dict[str, Any]:
+        self.is_in_tray = False
+        if self._on_show is not None:
+            self._on_show()
+        return {"ok": True, "is_in_tray": False}
+
     def close_window(self) -> None:
+        if self.desktop_pet_enabled and not self._force_exiting:
+            self.minimize_to_tray()
+            return
+        self.exit_completely()
+
+    def exit_completely(self) -> None:
+        self._force_exiting = True
         self.shutdown()
         if self._on_close is not None:
             self._on_close()
 
+    # --- Desktop Pet & Background Tray API ---
+    def _pet_body_px(self) -> int:
+        """Actual visible mascot body collision box (smaller than transparent trail canvas bucket)."""
+        return max(88, min(260, int(round(135.0 * self.desktop_pet_scale))))
+
+    def _pet_window_px(self) -> int:
+        """Fallback GDI+ bitmap size."""
+        return max(120, min(360, int(round(160.0 * self.desktop_pet_scale))))
+
+    def is_any_bot_active(self) -> bool:
+        fishing_active = self.engine.state not in (BotState.IDLE, BotState.STOPPED)
+        farm_active = self.farm_engine.state not in (FarmState.STOPPED, FarmState.COMPLETED)
+        return fishing_active or farm_active
+
+    def get_pet_screen_rect(self) -> Optional[Rect]:
+        if self.desktop_pet_phase == "in_app":
+            return None
+        with self._pet_lock:
+            sz = self._pet_body_px()
+            half = sz // 2
+            return Rect(int(round(self._pet_phys.x - half)), int(round(self._pet_phys.y - half)), sz, sz)
+
+    def get_pet_avoid_rects(self) -> List[Rect]:
+        fishing_active = self.engine.state not in (BotState.IDLE, BotState.STOPPED)
+        farm_active = self.farm_engine.state not in (FarmState.STOPPED, FarmState.COMPLETED)
+        if not fishing_active and not farm_active:
+            return []
+        sw, sh = get_primary_screen_wh()
+        origin = (0, 0)
+        frame_wh = (sw, sh)
+        if fishing_active and self.engine.emulator_mode:
+            vp = self.engine.capturer.get_emulator_viewport()
+            if vp is not None:
+                origin = (int(vp[0]), int(vp[1]))
+                frame_wh = (int(vp[2]), int(vp[3]))
+        state_name = "FARM" if farm_active else self.engine.state.name
+        head_roi = self.engine.current_head_roi if fishing_active else None
+        return build_fishing_avoid_rects(
+            frame_wh=frame_wh,
+            origin=origin,
+            head_roi=head_roi,
+            state_name=state_name,
+        )
+
+    def get_desktop_pet_state(self) -> Dict[str, Any]:
+        return {
+            "desktop_pet_enabled": self.desktop_pet_enabled,
+            "desktop_pet_phase": self.desktop_pet_phase,
+            "desktop_pet_window_active": self.desktop_pet_phase != "in_app",
+            "desktop_pet_scale": self.desktop_pet_scale,
+            "desktop_pet_mode": self.desktop_pet_mode,
+            "desktop_pet_region": self.desktop_pet_region,
+            "windows_startup": self.windows_startup,
+            "return_anchor": self._pet_last_return_anchor if self.desktop_pet_phase == "in_app" else None,
+        }
+
+    def set_desktop_pet_live_scale(self, scale: float) -> Dict[str, Any]:
+        """Updates pet scale in RAM only during slider drag (zero disk I/O, zero HWND jitter)."""
+        if isinstance(scale, (int, float)):
+            self.desktop_pet_scale = max(0.6, min(2.0, float(scale)))
+        return {"ok": True, "desktop_pet_scale": self.desktop_pet_scale}
+
+    def trigger_desktop_pet_action(self, action_type: str) -> Dict[str, Any]:
+        """Triggers an expressive animation on the Desktop Pet (affection/celebrate/sneeze/elemental_cast/startle/bonk_dizzy)."""
+        if not action_type:
+            return {"ok": False}
+        with self._pet_lock:
+            self._pet_action_type = str(action_type)
+            self._pet_action_seq += 1
+        return {"ok": True, "action_seq": self._pet_action_seq}
+
+    def get_desktop_pet_render_state(self) -> Dict[str, Any]:
+        """Provides 60Hz physics, sub-pixel remainder, bonk & action snapshot for JS Offscreen Canvas 2D."""
+        happy = float(self._on_pet_happy()) if callable(self._on_pet_happy) else 0.0
+        with self._pet_lock:
+            phys = self._pet_phys
+            act_seq = self._pet_action_seq
+            act_type = self._pet_action_type
+        return {
+            "scale": self.desktop_pet_scale,
+            "yaw": int(phys.yaw),
+            "vx": float(phys.vx),
+            "vy": float(phys.vy),
+            "sub_x": float(phys.x - round(phys.x)),
+            "sub_y": float(phys.y - round(phys.y)),
+            "dragging": bool(phys.dragging),
+            "is_escaping": bool(phys.is_escaping),
+            "is_idle_sleepy": bool(self._pet_idle_sleepy or phys.perching),
+            "happy": happy,
+            "action_seq": act_seq,
+            "action_type": act_type,
+            "bounce_seq": int(phys.bounce_seq),
+            "bonk_timer": float(phys.bonk_timer),
+            "bonk_dir": int(phys.bonk_dir),
+            "phase": str(phys.phase),
+            "app_edge_signed": float(self._pet_app_edge_signed),
+        }
+
+    def push_desktop_pet_frame(self, data_url: str, size_px: int = 220) -> Dict[str, Any]:
+        """Receives a transparent PNG frame from JS Canvas 2D and blits it onto the Desktop Pet Layered Window."""
+        if self.desktop_pet_phase == "in_app" or not isinstance(data_url, str) or not data_url:
+            return {"ok": False}
+        try:
+            b64_part = data_url.split(",", 1)[1] if "," in data_url else data_url
+            png_bytes = base64.b64decode(b64_part)
+            if not png_bytes:
+                return {"ok": False}
+            sz = max(64, int(size_px or 220))
+            first_frame = not self._js_pet_frame_ready
+            self._js_pet_frame_ready = True
+            self._last_canvas_frame_at = time.perf_counter()
+            if callable(self._on_pet_png_frame):
+                with self._pet_lock:
+                    cx, cy = float(self._pet_phys.x), float(self._pet_phys.y)
+                self._on_pet_png_frame(png_bytes, sz, center_x=cx, center_y=cy, force_pos=first_frame)
+            return {"ok": True}
+        except Exception:
+            return {"ok": False}
+
+    def set_desktop_pet(
+        self,
+        enabled: Optional[bool] = None,
+        scale: Optional[float] = None,
+        mode: Optional[str] = None,
+        region: Optional[List[int]] = None,
+        startup: Optional[bool] = None,
+        anchor: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        if isinstance(enabled, bool):
+            self.desktop_pet_enabled = enabled
+        if isinstance(scale, (int, float)):
+            self.desktop_pet_scale = max(0.6, min(2.0, float(scale)))
+        if mode in VALID_PET_MODES:
+            self.desktop_pet_mode = str(mode)
+        if isinstance(region, (list, tuple)) and len(region) == 4:
+            self.desktop_pet_region = [
+                int(region[0]),
+                int(region[1]),
+                max(80, int(region[2])),
+                max(80, int(region[3])),
+            ]
+        if isinstance(startup, bool):
+            if set_windows_startup(startup):
+                self.windows_startup = startup
+
+        raw_main = self._on_main_rect() if callable(self._on_main_rect) else None
+        main_rect = (
+            raw_main
+            if (
+                raw_main is not None
+                and not self.is_in_tray
+                and raw_main[0] > -10000
+                and raw_main[2] >= 200
+                and raw_main[3] >= 120
+            )
+            else None
+        )
+        sw, sh = get_primary_screen_wh()
+        trigger_bonk = False
+
+        with self._pet_lock:
+            reg_obj = Rect(*self.desktop_pet_region) if self.desktop_pet_region is not None else None
+            eff_mode = self.desktop_pet_mode
+            if eff_mode == "region" and reg_obj is None:
+                eff_mode = "free"
+                self.desktop_pet_mode = "free"
+
+            prev_phase = self.desktop_pet_phase
+            was_window_active = prev_phase != "in_app"
+
+            cur_x, cur_y = self._pet_phys.x, self._pet_phys.y
+            cur_tx, cur_ty = self._pet_phys.tx, self._pet_phys.ty
+            cur_vx, cur_vy = self._pet_phys.vx, self._pet_phys.vy
+            cur_yaw = self._pet_phys.yaw
+            new_phase = prev_phase
+            bonk_timer = self._pet_phys.bonk_timer
+            bonk_dir = self._pet_phys.bonk_dir
+
+            def _compute_exit_target(px: float, py: float, facing_yaw: int = 1) -> Tuple[float, float]:
+                if eff_mode == "region" and reg_obj is not None:
+                    return (reg_obj.x + reg_obj.w * 0.5, reg_obj.y + reg_obj.h * 0.5)
+                if main_rect is not None:
+                    mx, my, mw, mh = main_rect
+                    out_right = mx + mw + 185.0
+                    out_left = mx - 185.0
+                    can_right = (out_right + 85 < sw)
+                    can_left = (out_left - 85 >= 0)
+                    if facing_yaw >= 0 and can_right:
+                        tx_out = out_right
+                    elif facing_yaw < 0 and can_left:
+                        tx_out = out_left
+                    elif can_right:
+                        tx_out = out_right
+                    elif can_left:
+                        tx_out = out_left
+                    else:
+                        tx_out = min(float(sw - 95), max(95.0, out_right))
+                    ty_out = max(90.0, min(float(sh - 120), py - 18.0))
+                    return (tx_out, ty_out)
+                return (min(float(sw - 120), max(120.0, px + 180.0)), max(90.0, min(float(sh - 120), py)))
+
+            if isinstance(enabled, bool):
+                if enabled:
+                    if prev_phase == "in_app":
+                        # Xuất phát từ đúng vị trí & quán tính trong app -> bay mượt ra ngoài
+                        init_vx, init_vy = 0.0, 0.0
+                        if main_rect is not None:
+                            mx, my, mw, mh = main_rect
+                            dpr_a = float(anchor.get("dpr") or 1.0) if isinstance(anchor, dict) else 1.0
+                            if isinstance(anchor, dict) and "norm_x" in anchor and "norm_y" in anchor:
+                                cur_x = mx + float(anchor["norm_x"]) * mw
+                                cur_y = my + float(anchor["norm_y"]) * mh
+                                cur_yaw = 1 if int(anchor.get("yaw", 1)) >= 0 else -1
+                                init_vx = max(-220.0, min(220.0, float(anchor.get("vx", 0.0)) * dpr_a))
+                                init_vy = max(-220.0, min(220.0, float(anchor.get("vy", 0.0)) * dpr_a))
+                            elif isinstance(anchor, dict) and "local_x" in anchor and "local_y" in anchor:
+                                cur_x = mx + float(anchor["local_x"]) * dpr_a
+                                cur_y = my + float(anchor["local_y"]) * dpr_a
+                                cur_yaw = 1 if int(anchor.get("yaw", 1)) >= 0 else -1
+                                init_vx = max(-220.0, min(220.0, float(anchor.get("vx", 0.0)) * dpr_a))
+                                init_vy = max(-220.0, min(220.0, float(anchor.get("vy", 0.0)) * dpr_a))
+                            else:
+                                cur_x = mx + mw * 0.5
+                                cur_y = my + mh * 0.5
+                        cur_tx, cur_ty = _compute_exit_target(cur_x, cur_y, cur_yaw)
+                        cur_vx, cur_vy = init_vx, init_vy
+                        new_phase = "exiting"
+                        bonk_timer = 0.0
+                        self._js_pet_frame_ready = False
+                        self._pet_enabled_at = time.perf_counter()
+                    else:
+                        # Đang bay ra / bay về / ngoài màn hình mà bấm spam "Ra ngoài":
+                        # Giữ nguyên tọa độ hiện tại, chỉ hủy choáng & đổi mục tiêu bay ra!
+                        bonk_timer = 0.0
+                        if main_rect is not None:
+                            _, out_d, _, _ = eval_app_edge_relation(cur_x, cur_y, main_rect)
+                            if out_d < 85.0 or (eff_mode == "region" and reg_obj is not None):
+                                cur_tx, cur_ty = _compute_exit_target(cur_x, cur_y)
+                                new_phase = "exiting"
+                            else:
+                                new_phase = "outside"
+                        else:
+                            new_phase = "outside"
+                else:
+                    if prev_phase != "in_app":
+                        if main_rect is None:
+                            # Cửa sổ app đang ẩn dưới khay -> thu gọn ngay về in_app
+                            new_phase = "in_app"
+                            bonk_timer = 0.0
+                            self._js_pet_frame_ready = False
+                        else:
+                            mx, my, mw, mh = main_rect
+                            cur_tx = mx + mw * 0.5
+                            cur_ty = my + mh * 0.52
+                            new_phase = "returning"
+
+                            # Nếu pet đang bay ra mà gần/sát mép app khi ấn Thu về -> ĐẬP ĐẦU CHOÁNG!
+                            min_in, out_d, nx, ny = eval_app_edge_relation(cur_x, cur_y, main_rect)
+                            now_t = time.perf_counter()
+                            near_app_edge = (min_in <= 65.0 and out_d <= 95.0)
+                            if (
+                                prev_phase == "exiting"
+                                and near_app_edge
+                                and (now_t - self._pet_last_bonk_at) >= 1.35
+                            ):
+                                self._pet_last_bonk_at = now_t
+                                bonk_timer = 1.18
+                                if min_in > 0.0:
+                                    # Đang vừa chạm mép từ phía trong -> bật nhẹ ngược lại
+                                    cur_vx = -nx * 195.0
+                                    cur_vy = -ny * 150.0 - 55.0
+                                    bonk_dir = 1 if nx >= 0 else -1
+                                else:
+                                    # Vừa ló ra sát mép ngoài -> đập đầu vô viền ngoài app rồi bật nhẹ ra
+                                    cur_vx = nx * 215.0
+                                    cur_vy = ny * 165.0 - 60.0
+                                    bonk_dir = -1 if nx >= 0 else 1
+                                cur_yaw = bonk_dir
+                                trigger_bonk = True
+
+            self.desktop_pet_phase = new_phase
+            now_window_active = new_phase != "in_app"
+            if now_window_active:
+                self._pet_last_return_anchor = None
+            if main_rect is not None:
+                min_in_s, out_d_s, _, _ = eval_app_edge_relation(cur_x, cur_y, main_rect)
+                self._pet_app_edge_signed = out_d_s if out_d_s > 0.0 else -min_in_s
+            else:
+                self._pet_app_edge_signed = 999.0
+
+            self._pet_phys = PetPhysicsState(
+                x=cur_x,
+                y=cur_y,
+                tx=cur_tx,
+                ty=cur_ty,
+                vx=cur_vx,
+                vy=cur_vy,
+                yaw=cur_yaw,
+                mode=eff_mode,
+                flight_region=reg_obj,
+                dragging=self._pet_phys.dragging,
+                is_escaping=False,
+                fsm_timer=self._pet_phys.fsm_timer,
+                hover_timer=0.0 if new_phase in ("exiting", "returning") else self._pet_phys.hover_timer,
+                arc_sign=self._pet_phys.arc_sign,
+                perching=False,
+                perch_timer=0.0,
+                bounce_seq=self._pet_phys.bounce_seq,
+                phase=new_phase,
+                bonk_timer=bonk_timer,
+                bonk_dir=bonk_dir,
+            )
+
+        if trigger_bonk:
+            self.trigger_desktop_pet_action("bonk_dizzy")
+
+        if "ui" not in self.config or not isinstance(self.config["ui"], dict):
+            self.config["ui"] = {}
+        self.config["ui"]["desktop_pet_enabled"] = self.desktop_pet_enabled
+        self.config["ui"]["desktop_pet_scale"] = round(self.desktop_pet_scale, 2)
+        self.config["ui"]["desktop_pet_mode"] = self.desktop_pet_mode
+        self.config["ui"]["desktop_pet_region"] = self.desktop_pet_region
+        save_config(self.config, self.config_path)
+
+        if callable(self._on_pet_sync) and (now_window_active != was_window_active):
+            self._on_pet_sync(now_window_active)
+        elif now_window_active and new_phase in ("exiting", "returning") and callable(self._on_pet_raise):
+            self._on_pet_raise()
+
+        payload = self.get_desktop_pet_state()
+        self.event_queue.put({"type": "desktop_pet_changed", **payload})
+        return {"ok": True, **payload}
+
+    def open_desktop_pet_region_selector(self) -> Dict[str, Any]:
+        if callable(self._on_pet_region_select):
+            self._on_pet_region_select()
+            return {"ok": True}
+        return {"ok": False}
+
+    def pet_drag_start(self, _screen_x: int = 0, _screen_y: int = 0) -> None:
+        cx, cy = get_cursor_pos()
+        with self._pet_lock:
+            self._pet_drag_anchor = (cx, cy, self._pet_phys.x, self._pet_phys.y)
+            self._pet_phys = PetPhysicsState(
+                x=self._pet_phys.x,
+                y=self._pet_phys.y,
+                tx=self._pet_phys.x,
+                ty=self._pet_phys.y,
+                yaw=self._pet_phys.yaw,
+                mode=self._pet_phys.mode,
+                flight_region=self._pet_phys.flight_region,
+                dragging=True,
+                is_escaping=False,
+                bounce_seq=self._pet_phys.bounce_seq,
+            )
+
+    def pet_drag_move(self, _screen_x: int = 0, _screen_y: int = 0) -> None:
+        cx, cy = get_cursor_pos()
+        with self._pet_lock:
+            ax, ay, px0, py0 = self._pet_drag_anchor
+            nx = px0 + (cx - ax)
+            ny = py0 + (cy - ay)
+            dx = nx - self._pet_phys.x
+            new_yaw = 1 if dx > 2.0 else (-1 if dx < -2.0 else self._pet_phys.yaw)
+            self._pet_phys = PetPhysicsState(
+                x=nx,
+                y=ny,
+                tx=nx,
+                ty=ny,
+                yaw=new_yaw,
+                mode=self._pet_phys.mode,
+                flight_region=self._pet_phys.flight_region,
+                dragging=True,
+                is_escaping=False,
+                bounce_seq=self._pet_phys.bounce_seq,
+            )
+
+    def pet_drag_end(self, throw_vx: float = 0.0, throw_vy: float = 0.0) -> None:
+        tvx = max(-1150.0, min(1150.0, float(throw_vx or 0.0)))
+        tvy = max(-1150.0, min(1150.0, float(throw_vy or 0.0)))
+        with self._pet_lock:
+            self._pet_phys = PetPhysicsState(
+                x=self._pet_phys.x,
+                y=self._pet_phys.y,
+                tx=self._pet_phys.x,
+                ty=self._pet_phys.y,
+                vx=tvx,
+                vy=tvy,
+                yaw=1 if tvx > 25.0 else (-1 if tvx < -25.0 else self._pet_phys.yaw),
+                mode=self._pet_phys.mode,
+                flight_region=self._pet_phys.flight_region,
+                dragging=False,
+                is_escaping=False,
+                bounce_seq=self._pet_phys.bounce_seq,
+            )
+
+    def show_pet_context_menu(self, _screen_x: int = 0, _screen_y: int = 0) -> None:
+        cx, cy = get_cursor_pos()
+        if callable(self._on_pet_menu):
+            self._on_pet_menu(cx, cy, self.desktop_pet_mode)
+
     def shutdown(self) -> None:
         """Stops background engines, timers, and global hotkeys cleanly."""
         self._stop_event.set()
+        set_high_res_timer(False)
         try:
             self.engine.stop()
         except Exception:
@@ -992,6 +1518,9 @@ class BotAppController:
         elif any(k in msg for k in ("🔍", "🚀", "🎣", "🔧", "🔄")):
             debug_tag = "INFO"
 
+        if self.desktop_pet_enabled and any(k in msg for k in ("TÚI ĐỒ ĐÃ ĐẦY", "Cần câu bị hỏng", "KẸT >30s")):
+            self.trigger_desktop_pet_action("startle")
+
         parsed = self._format_simple_log(msg)
         sim_text, sim_tag = parsed if parsed is not None else (None, None)
         ticker = None
@@ -1021,6 +1550,8 @@ class BotAppController:
     def on_fish_caught(self) -> None:
         self.fish_count += 1
         self.event_queue.put({"type": "fish_count", "count": self.fish_count})
+        if self.desktop_pet_enabled:
+            self.trigger_desktop_pet_action("elemental_cast" if self.fish_count % 5 == 0 else "celebrate")
 
     def on_engine_mode_changed(self, new_mode: str) -> None:
         self.control_mode = new_mode
@@ -1039,10 +1570,14 @@ class BotAppController:
             tag = "SKIP_HEAVY"
         elif "ĐẦY TÚI" in msg or "Túi đã đầy" in msg:
             tag = "BAG_FULL"
+            if self.desktop_pet_enabled:
+                self.trigger_desktop_pet_action("startle")
         elif "BÁN" in msg or "Oliver" in msg:
             tag = "SELL"
             if "BÁN THÀNH CÔNG" in msg:
                 self.farm_sell_count += 1
+                if self.desktop_pet_enabled:
+                    self.trigger_desktop_pet_action("celebrate")
         elif "⚠️" in msg or "LỖI" in msg:
             tag = "WARN"
 
@@ -1066,14 +1601,70 @@ class BotAppController:
                 self._set_mini_mode(False)
 
 
+PET_MENU_SIZE: Tuple[int, int] = (256, 360)
+
+
+class PetMenuBridge:
+    """Isolated JS-API bridge for the Obsidian Glass Desktop Pet popup menu."""
+
+    def __init__(self, app: "AutoFishingApp") -> None:
+        self._app = app
+
+    def get_state(self) -> Dict[str, Any]:
+        r, g, b = self._app.controller.get_theme_accent_rgb()
+        return {
+            "theme": self._app.controller.ui_theme,
+            "mode": self._app.controller.desktop_pet_mode,
+            "accent_rgb": [r, g, b],
+        }
+
+    def execute(self, action: str, value: str = "") -> Dict[str, Any]:
+        self._app._hide_pet_menu_popup()
+        ctrl = self._app.controller
+        if action == "set_mode":
+            if value == "region":
+                self._app.tray_host.open_region_selector()
+            elif value in VALID_PET_MODES:
+                ctrl.set_desktop_pet(mode=value)
+        elif action == "pet_action" and value:
+            ctrl.trigger_desktop_pet_action(value)
+        elif action == "open_app":
+            ctrl.restore_from_tray()
+        elif action == "disable_pet":
+            ctrl.set_desktop_pet(enabled=False)
+        elif action == "exit_app":
+            ctrl.exit_completely()
+        return {"ok": True}
+
+    def dismiss(self) -> Dict[str, Any]:
+        self._app._hide_pet_menu_popup()
+        return {"ok": True}
+
+
 class AutoFishingApp:
     """PyWebView desktop shell hosting the Obsidian Glass UI and BotAppController."""
 
-    def __init__(self, controller: Optional[BotAppController] = None):
+    def __init__(self, controller: Optional[BotAppController] = None, start_in_tray: bool = False):
         import webview
 
         set_app_user_model_id("AutoFishingBot.Pro.v2.6")
         self.controller = controller or BotAppController()
+        self.start_in_tray = bool(start_in_tray)
+        if self.start_in_tray and not self.controller.desktop_pet_enabled:
+            self.controller.desktop_pet_enabled = True
+            self.controller.desktop_pet_phase = "outside"
+            self.controller._js_pet_frame_ready = False
+            self.controller._pet_enabled_at = time.perf_counter()
+            with self.controller._pet_lock:
+                self.controller._pet_phys = PetPhysicsState(
+                    x=self.controller._pet_phys.x,
+                    y=self.controller._pet_phys.y,
+                    tx=self.controller._pet_phys.tx,
+                    ty=self.controller._pet_phys.ty,
+                    mode=self.controller.desktop_pet_mode,
+                    flight_region=self.controller._pet_phys.flight_region,
+                    phase="outside",
+                )
         self.icon_path = get_app_icon_path()
         if getattr(sys, "frozen", False):
             threading.Thread(
@@ -1083,6 +1674,10 @@ class AutoFishingApp:
             ).start()
         html_path = os.path.join(BASE_DIR, "ui", "obsidian_glass.html")
         self.hwnd: Optional[int] = None
+        self._pet_stop = threading.Event()
+        self._pet_thread: Optional[threading.Thread] = None
+        self._tray_notified = False
+
         self.window = webview.create_window(
             title="Auto Fishing Bot - Play Together [Pro Edition]",
             url=html_path,
@@ -1094,10 +1689,63 @@ class AutoFishingApp:
             frameless=True,
             easy_drag=False,
             on_top=True,
+            hidden=self.start_in_tray,
             background_color="#0c0f18",
         )
         self.window.events.loaded += self._on_window_loaded
         self.window.events.closing += self._on_window_closing
+
+        self._pet_menu_hwnd: Optional[int] = None
+        self._pet_menu_styled: bool = False
+        self._pet_menu_opened_at: float = 0.0
+
+        pet_menu_html = os.path.join(BASE_DIR, "ui", "pet_menu.html")
+        self._pet_menu_bridge = PetMenuBridge(self)
+        self.pet_menu_window = webview.create_window(
+            title="AutoFishingPetMenuPopup",
+            url=pet_menu_html,
+            js_api=self._pet_menu_bridge,
+            width=PET_MENU_SIZE[0],
+            height=PET_MENU_SIZE[1],
+            resizable=False,
+            frameless=True,
+            easy_drag=False,
+            on_top=True,
+            hidden=True,
+            background_color="#0c1224",
+        )
+        self.pet_menu_window.events.loaded += self._on_pet_menu_loaded
+
+        self.tray_host = WinFormsTrayAndOverlayHost(
+            icon_path=self.icon_path,
+            callbacks={
+                "open_app": self.controller.restore_from_tray,
+                "toggle_pet": lambda: self.controller.set_desktop_pet(enabled=not self.controller.desktop_pet_enabled),
+                "disable_pet": lambda: self.controller.set_desktop_pet(enabled=False),
+                "set_pet_mode": lambda m: self.controller.set_desktop_pet(mode=m),
+                "set_pet_region": lambda r: self.controller.set_desktop_pet(enabled=True, mode="region", region=list(r)),
+                "toggle_startup": lambda: self.controller.set_desktop_pet(startup=not self.controller.windows_startup),
+                "exit_app": self.controller.exit_completely,
+                "pet_drag_start": self.controller.pet_drag_start,
+                "pet_drag_move": self.controller.pet_drag_move,
+                "pet_drag_end": self.controller.pet_drag_end,
+                "pet_action": self.controller.trigger_desktop_pet_action,
+                "open_pet_menu": self._show_pet_menu_popup,
+                "get_pet_mode": lambda: self.controller.desktop_pet_mode,
+                "get_accent_rgb": self.controller.get_theme_accent_rgb,
+                "get_menu_state": lambda: {
+                    "pet_enabled": self.controller.desktop_pet_enabled,
+                    "startup_enabled": self.controller.windows_startup,
+                },
+            },
+        )
+        self.controller._on_pet_sync = self._sync_pet_window
+        self.controller._on_pet_raise = self.tray_host.raise_pet_topmost
+        self.controller._on_pet_menu = self._show_pet_menu_popup
+        self.controller._on_pet_region_select = self.tray_host.open_region_selector
+        self.controller._on_main_rect = lambda: get_window_rect(self._ensure_hwnd())
+        self.controller._on_pet_png_frame = self.tray_host.update_pet_png_frame
+        self.controller._on_pet_happy = self.tray_host.get_happy_remaining
 
         self.controller.bind_window_callbacks(
             on_resize=self._resize_window,
@@ -1125,10 +1773,32 @@ class AutoFishingApp:
         self._dispatch_window_action(self.window.minimize)
 
     def _close_window(self) -> None:
-        self._dispatch_window_action(self.window.destroy, delay=0.05)
+        def _do_destroy() -> None:
+            self._pet_stop.set()
+            set_high_res_timer(False)
+            try:
+                self.pet_menu_window.destroy()
+            except Exception:
+                pass
+            try:
+                self.tray_host.stop()
+            except Exception:
+                pass
+            self.window.destroy()
+
+        self._dispatch_window_action(_do_destroy, delay=0.05)
 
     def _hide_window(self) -> None:
-        self._dispatch_window_action(self.window.hide)
+        def _do_hide() -> None:
+            self.window.hide()
+            if not self._tray_notified:
+                self._tray_notified = True
+                self.tray_host.show_tray_balloon(
+                    "Auto Fishing Pro",
+                    "Pet vẫn đang chạy nền! Chuột phải vào icon Khay hệ thống hoặc vào Pet để Thoát hẳn.",
+                )
+
+        self._dispatch_window_action(_do_hide)
 
     def _show_window(self) -> None:
         def _do_show() -> None:
@@ -1152,8 +1822,273 @@ class AutoFishingApp:
             apply_windows11_rounded_corners(hwnd)
             set_window_topmost(hwnd, self.controller.is_topmost)
             set_window_icon(hwnd, self.icon_path)
+        self.tray_host.start()
+        self._sync_pet_window(self.controller.desktop_pet_phase != "in_app")
+        if self.start_in_tray:
+            self.controller.minimize_to_tray()
+        self._start_pet_loop()
+
+    def _sync_pet_window(self, enabled: bool) -> None:
+        try:
+            set_high_res_timer(bool(enabled))
+            self.tray_host.set_pet_visible(bool(enabled))
+            if enabled:
+                with self.controller._pet_lock:
+                    px, py = float(self.controller._pet_phys.x), float(self.controller._pet_phys.y)
+                self.tray_host.move_pet_center(px, py)
+        except Exception:
+            pass
+
+    def _on_pet_arrived_in_app(self, anchor_dict: Dict[str, Any]) -> None:
+        payload = json.dumps(anchor_dict)
+
+        def _handoff_js() -> None:
+            try:
+                self.window.evaluate_js(
+                    f"window.__onDesktopPetArrived && window.__onDesktopPetArrived({payload})"
+                )
+            except Exception:
+                pass
+
+        def _hide_desktop_if_still_in_app() -> None:
+            if self.controller.desktop_pet_phase == "in_app":
+                self._sync_pet_window(False)
+
+        self._dispatch_window_action(_handoff_js, delay=0.005)
+        self._dispatch_window_action(_hide_desktop_if_still_in_app, delay=0.040)
+
+    def _on_pet_menu_loaded(self) -> None:
+        self._ensure_pet_menu_styled()
+
+    def _ensure_pet_menu_styled(self) -> Optional[int]:
+        hwnd = self._pet_menu_hwnd or get_window_hwnd(self.pet_menu_window)
+        if not hwnd:
+            return None
+        self._pet_menu_hwnd = hwnd
+        if not self._pet_menu_styled:
+            set_tool_window_style(hwnd)
+            apply_windows11_rounded_corners(hwnd)
+            set_window_topmost(hwnd, True)
+            set_window_opacity(hwnd, 0.96)
+            native = getattr(self.pet_menu_window, "native", None)
+            if native is not None:
+                def _on_deactivate(_s, _e):
+                    if (time.perf_counter() - self._pet_menu_opened_at) > 0.18:
+                        self._hide_pet_menu_popup()
+
+                native.Deactivate += _on_deactivate
+            self._pet_menu_styled = True
+        return hwnd
+
+    def _show_pet_menu_popup(
+        self,
+        screen_x: int,
+        screen_y: int,
+        current_mode: Optional[str] = None,
+    ) -> None:
+        mode = current_mode or self.controller.desktop_pet_mode
+        r, g, b = self.controller.get_theme_accent_rgb()
+        payload = json.dumps(
+            {
+                "theme": self.controller.ui_theme,
+                "mode": mode,
+                "accent_rgb": [r, g, b],
+            },
+            ensure_ascii=False,
+        )
+
+        def _open() -> None:
+            hwnd = self._ensure_pet_menu_styled()
+            sw, sh = get_primary_screen_wh()
+            margin = 8
+
+            def _clamp(mw: int, mh: int) -> Tuple[int, int]:
+                px = screen_x if (screen_x + mw + margin <= sw) else (screen_x - mw)
+                py = screen_y if (screen_y + mh + margin <= sh) else (screen_y - mh)
+                return (
+                    max(margin, min(sw - mw - margin, int(px))),
+                    max(margin, min(sh - mh - margin, int(py))),
+                )
+
+            if hwnd:
+                rc = get_window_rect(hwnd)
+                mw, mh = (rc[2], rc[3]) if rc else PET_MENU_SIZE
+                px, py = _clamp(mw, mh)
+                move_window_pos(hwnd, px, py)
+
+            self._pet_menu_opened_at = time.perf_counter()
+            self.pet_menu_window.show()
+
+            hwnd = self._ensure_pet_menu_styled()
+            if hwnd:
+                rc = get_window_rect(hwnd)
+                mw, mh = (rc[2], rc[3]) if rc else PET_MENU_SIZE
+                px, py = _clamp(mw, mh)
+                move_window_pos(hwnd, px, py)
+                set_window_topmost(hwnd, True)
+                activate_window_foreground(hwnd)
+
+            try:
+                self.pet_menu_window.evaluate_js(
+                    f"window.updatePetMenuState && window.updatePetMenuState({payload})"
+                )
+            except Exception:
+                pass
+
+        self._dispatch_window_action(_open, delay=0.01)
+
+    def _hide_pet_menu_popup(self) -> None:
+        self._dispatch_window_action(self.pet_menu_window.hide, delay=0.01)
+
+    def _start_pet_loop(self) -> None:
+        if self._pet_thread is not None and self._pet_thread.is_alive():
+            return
+
+        def _loop() -> None:
+            t0 = time.perf_counter()
+            last_t = t0
+            idle_since = None
+            last_perch_check = 0.0
+            cached_perch_rect: Optional[Rect] = None
+
+            while not self._pet_stop.is_set():
+                now_t = time.perf_counter()
+                dt = now_t - last_t
+                last_t = now_t
+                t_sec = now_t - t0
+
+                if self.controller.desktop_pet_phase != "in_app":
+                    sw, sh = get_primary_screen_wh()
+                    screen_rect = Rect(0, 0, sw, sh)
+                    bot_active = self.controller.is_any_bot_active()
+                    avoid = self.controller.get_pet_avoid_rects()
+                    body_sz = self.controller._pet_body_px()
+
+                    cur_phase = self.controller.desktop_pet_phase
+                    cur_mode = self.controller.desktop_pet_mode
+                    cursor_pt = get_cursor_pos() if (cur_mode == "follow" and not bot_active) else None
+
+                    app_rect_obj: Optional[Rect] = None
+                    if cur_phase in ("exiting", "returning") and not self.controller.is_in_tray:
+                        mrc = get_window_rect(self._ensure_hwnd())
+                        if mrc is not None and mrc[0] > -10000 and mrc[2] >= 200 and mrc[3] >= 120:
+                            app_rect_obj = Rect(*mrc)
+
+                    if cur_phase == "outside" and cur_mode == "free" and not bot_active:
+                        if (now_t - last_perch_check) >= 0.45:
+                            last_perch_check = now_t
+                            main_h = self._ensure_hwnd() or 0
+                            fg_rc = get_foreground_perch_rect(
+                                exclude_hwnds=(main_h, self.tray_host.pet_hwnd)
+                            )
+                            cached_perch_rect = Rect(*fg_rc) if fg_rc is not None else None
+                    else:
+                        cached_perch_rect = None
+
+                    arrived_info = None
+                    with self.controller._pet_lock:
+                        prev_p = self.controller._pet_phys.phase
+                        phys = step_pet_physics(
+                            self.controller._pet_phys,
+                            dt=dt,
+                            screen_rect=screen_rect,
+                            pet_size=body_sz,
+                            avoid_rects=avoid,
+                            cursor_pos=cursor_pt,
+                            perch_rect=cached_perch_rect,
+                            bot_active=bot_active,
+                            app_rect=app_rect_obj,
+                        )
+                        self.controller._pet_phys = phys
+                        self.controller.desktop_pet_phase = phys.phase
+                        if app_rect_obj is not None:
+                            min_in_l, out_d_l, _, _ = eval_app_edge_relation(
+                                phys.x,
+                                phys.y,
+                                (app_rect_obj.x, app_rect_obj.y, app_rect_obj.w, app_rect_obj.h),
+                            )
+                            self.controller._pet_app_edge_signed = out_d_l if out_d_l > 0.0 else -min_in_l
+                        elif phys.phase == "outside":
+                            self.controller._pet_app_edge_signed = 999.0
+                        if prev_p != "in_app" and phys.phase == "in_app":
+                            self.controller._js_pet_frame_ready = False
+                            if app_rect_obj is not None:
+                                nx_norm = (phys.x - app_rect_obj.x) / max(1.0, float(app_rect_obj.w))
+                                ny_norm = (phys.y - app_rect_obj.y) / max(1.0, float(app_rect_obj.h))
+                            else:
+                                nx_norm, ny_norm = 0.5, 0.5
+                            self.controller._pet_return_seq += 1
+                            arrived_info = {
+                                "seq": self.controller._pet_return_seq,
+                                "norm_x": round(max(0.05, min(0.95, float(nx_norm))), 4),
+                                "norm_y": round(max(0.05, min(0.95, float(ny_norm))), 4),
+                                "yaw": 1 if phys.yaw >= 0 else -1,
+                                "vx": round(float(phys.vx), 1),
+                                "vy": round(float(phys.vy), 1),
+                            }
+                            self.controller._pet_last_return_anchor = arrived_info
+
+                    if arrived_info is not None:
+                        self.controller.event_queue.put(
+                            {"type": "desktop_pet_changed", **self.controller.get_desktop_pet_state()}
+                        )
+                        self._on_pet_arrived_in_app(arrived_info)
+                        continue
+
+                    if (phys.mode == "idle" or phys.perching) and not phys.dragging and not phys.is_escaping:
+                        if idle_since is None:
+                            idle_since = now_t
+                    else:
+                        idle_since = None
+
+                    is_sleepy = phys.perching or (idle_since is not None and (now_t - idle_since) >= 8.0)
+                    self.controller._pet_idle_sleepy = is_sleepy
+
+                    need_top = phys.phase in ("exiting", "returning")
+                    if self.controller._js_pet_frame_ready:
+                        self.tray_host.move_pet_center(phys.x, phys.y, ensure_topmost=need_top)
+                    elif self.controller._pet_enabled_at > 0.0 and (now_t - self.controller._pet_enabled_at) > 2.0:
+                        fallback_sz = self.controller._pet_window_px()
+                        px = int(round(phys.x - fallback_sz / 2.0))
+                        py = int(round(phys.y - fallback_sz / 2.0))
+                        blink = (t_sec % 3.1) < 0.16
+                        self.tray_host.update_pet_visual(
+                            x=px,
+                            y=py,
+                            size_px=fallback_sz,
+                            mascot_id=self.controller.ui_mascot_id,
+                            theme=self.controller.ui_theme,
+                            mascot_tint=self.controller.ui_mascot_tint,
+                            t_sec=t_sec,
+                            yaw=phys.yaw,
+                            is_escaping=phys.is_escaping,
+                            is_idle_sleepy=is_sleepy,
+                            blink=blink,
+                        )
+                        if need_top:
+                            self.tray_host.raise_pet_topmost()
+                    else:
+                        self.tray_host.move_pet_center(phys.x, phys.y, ensure_topmost=need_top)
+                    time.sleep(0.015)
+                else:
+                    idle_since = None
+                    cached_perch_rect = None
+                    time.sleep(0.20)
+
+        self._pet_thread = threading.Thread(target=_loop, daemon=True)
+        self._pet_thread.start()
 
     def _on_window_closing(self) -> None:
+        self._pet_stop.set()
+        set_high_res_timer(False)
+        try:
+            self.pet_menu_window.destroy()
+        except Exception:
+            pass
+        try:
+            self.tray_host.stop()
+        except Exception:
+            pass
         self.controller.shutdown()
 
     def _resize_window(self, w: int, h: int) -> None:
@@ -1180,12 +2115,6 @@ class AutoFishingApp:
     def run(self) -> None:
         import webview
 
-        # Prevent Edge WebView2 from freezing frameless windows when minimized or occluded
-        os.environ.setdefault(
-            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--disable-features=CalculateNativeWinOcclusion --disable-renderer-backgrounding",
-        )
-
         storage_dir = os.path.join(BASE_DIR, ".webview2_cache")
         _clear_webview2_http_cache(storage_dir)
         try:
@@ -1193,6 +2122,7 @@ class AutoFishingApp:
             webview.start(gui="edgechromium", debug=False, private_mode=False, storage_path=storage_dir)
         except TypeError:
             webview.start(gui="edgechromium", debug=False)
+
 
 def _clear_webview2_http_cache(storage_dir: str) -> None:
     """Clears Edge WebView2 disk/code cache on startup while preserving Local Storage."""
@@ -1207,7 +2137,8 @@ def _clear_webview2_http_cache(storage_dir: str) -> None:
 
 def main() -> None:
     try:
-        app = AutoFishingApp()
+        start_in_tray = "--tray" in sys.argv
+        app = AutoFishingApp(start_in_tray=start_in_tray)
         app.run()
     except Exception as e:
         import traceback

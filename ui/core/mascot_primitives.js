@@ -141,9 +141,12 @@
 
   function drawAura(ctx, x, y, radius, color) {
     var g = ctx.createRadialGradient(x, y, 2, x, y, radius);
+    var transparentEdge = (typeof color === "string" && color.indexOf("rgba") === 0)
+      ? color.replace(/[\d.]+\)$/, "0)")
+      : "rgba(255,255,255,0)";
     g.addColorStop(0, color);
     g.addColorStop(0.6, color.replace(/[\d.]+\)$/, "0.14)"));
-    g.addColorStop(1, "rgba(0,0,0,0)");
+    g.addColorStop(1, transparentEdge);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -214,6 +217,27 @@
       ctx.beginPath();
       ctx.arc(rx, cy - 0.5, eyeR * 0.85 * rScale, 0.22, Math.PI - 0.22);
       ctx.stroke();
+    } else if (expr === "dizzy") {
+      var spinT = (Date.now() * 0.009) % (Math.PI * 2);
+      var dEyes = [{ x: lx, s: lScale, dir: 1 }, { x: rx, s: rScale, dir: -1 }];
+      ctx.lineWidth = 1.45;
+      for (var d = 0; d < 2; d++) {
+        var dex = dEyes[d].x;
+        var des = dEyes[d].s;
+        var ddir = dEyes[d].dir;
+        var maxR = eyeR * 1.18;
+        ctx.beginPath();
+        for (var k = 0; k <= 20; k++) {
+          var frac = k / 20;
+          var ang = spinT * ddir + frac * Math.PI * 3.4 * ddir;
+          var rad = frac * maxR;
+          var px = dex + Math.cos(ang) * rad * des;
+          var py = cy + Math.sin(ang) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
     } else if (expr === "blink") {
       ctx.lineWidth = 1.55;
       ctx.beginPath();
@@ -262,6 +286,12 @@
     } else if (expr === "happy" || expr === "squeezed") {
       ctx.beginPath();
       ctx.arc(mx, cy + 3.4, 2.4 * (1 - ay * 0.1), 0.15, Math.PI - 0.15);
+      ctx.stroke();
+    } else if (expr === "dizzy") {
+      ctx.beginPath();
+      ctx.moveTo(mx - 3.2, cy + 4.3);
+      ctx.quadraticCurveTo(mx - 1.6, cy + 2.9, mx, cy + 4.3);
+      ctx.quadraticCurveTo(mx + 1.6, cy + 5.7, mx + 3.2, cy + 4.3);
       ctx.stroke();
     } else if (expr === "sleep") {
       ctx.beginPath();
@@ -559,6 +589,83 @@
     ctx.restore();
   }
 
+  function drawBonkImpact(ctx, x, y, progress) {
+    var p = Math.max(0, Math.min(1, progress));
+    var alpha = 1 - p * p;
+    if (alpha <= 0.02) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+
+    var coreR = 7 + p * 14;
+    var g = ctx.createRadialGradient(0, 0, 1, 0, 0, coreR);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.45, "#ffe478");
+    g.addColorStop(1, "rgba(255, 138, 76, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+    ctx.fill();
+
+    var spikes = 7;
+    ctx.strokeStyle = "#fff4b8";
+    ctx.lineCap = "round";
+    for (var i = 0; i < spikes; i++) {
+      var a = (Math.PI * 2 * i) / spikes + 0.25;
+      var inner = 5 + p * 10;
+      var outer = inner + (i % 2 === 0 ? 11 : 7) * (1 - p * 0.45);
+      ctx.lineWidth = i % 2 === 0 ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+      ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawDizzyHalo(ctx, cx, cy, t, alpha, spreadMul) {
+    var al = Math.max(0, Math.min(1, alpha));
+    if (al <= 0.02) return;
+    var sp = spreadMul || 1.0;
+    var rx = 21 * sp;
+    var ry = 6.8 * sp;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.sin(t * 7.5) * 0.14);
+
+    ctx.globalAlpha = al * 0.42;
+    ctx.strokeStyle = "#ffe896";
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([4, 4]);
+    ctx.lineDashOffset = -t * 28;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    var count = 4;
+    var items = [];
+    for (var i = 0; i < count; i++) {
+      var ang = t * 5.6 + (Math.PI * 2 * i) / count;
+      var sx = Math.cos(ang) * rx;
+      var sy = Math.sin(ang) * ry;
+      var depth = (Math.sin(ang) + 1) * 0.5;
+      items.push({ x: sx, y: sy, depth: depth, idx: i });
+    }
+    items.sort(function (a, b) { return a.depth - b.depth; });
+
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      var r = (3.4 + it.depth * 2.6) * (it.idx % 2 === 0 ? 1.08 : 0.86);
+      var col = it.idx % 2 === 0 ? "#ffe46b" : "#fff7c8";
+      var starAlpha = al * (0.45 + it.depth * 0.55);
+      drawAura(ctx, it.x, it.y, r * 1.9, "rgba(255, 224, 102, " + (starAlpha * 0.45).toFixed(2) + ")");
+      drawStar(ctx, it.x, it.y, r, col, starAlpha, t * 4.5 + it.idx);
+    }
+    ctx.restore();
+  }
+
   global.MascotPrimitives = {
     easeInOutCubic: easeInOutCubic,
     applyLocalTransform: applyLocalTransform,
@@ -581,6 +688,8 @@
     drawShockwaveRing: drawShockwaveRing,
     drawSleepBubble: drawSleepBubble,
     drawOrganicFlame: drawOrganicFlame,
-    drawGlowingEmber: drawGlowingEmber
+    drawGlowingEmber: drawGlowingEmber,
+    drawBonkImpact: drawBonkImpact,
+    drawDizzyHalo: drawDizzyHalo
   };
 })(window);

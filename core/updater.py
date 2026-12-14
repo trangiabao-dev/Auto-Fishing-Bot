@@ -20,6 +20,49 @@ from typing import Any, Dict, Optional
 DEFAULT_REPO = "trangiabao-dev/Auto-Fishing-Bot"
 DEFAULT_BRANCH = "main"
 
+
+def _read_git_head_sha(base_dir: str) -> str:
+    """Reads the checked-out commit SHA from .git/HEAD without invoking git."""
+    git_dir = os.path.join(base_dir, ".git")
+    head_path = os.path.join(git_dir, "HEAD")
+    if not os.path.isfile(head_path):
+        return ""
+    try:
+        head = open(head_path, "r", encoding="utf-8").read().strip()
+        if not head.startswith("ref:"):
+            return head if len(head) >= 7 else ""
+        ref = head.split(":", 1)[1].strip()
+        ref_path = os.path.join(git_dir, *ref.split("/"))
+        if os.path.isfile(ref_path):
+            return open(ref_path, "r", encoding="utf-8").read().strip()
+        packed = os.path.join(git_dir, "packed-refs")
+        if os.path.isfile(packed):
+            with open(packed, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or line.startswith("#") or line.startswith("^"):
+                        continue
+                    parts = line.split(" ", 1)
+                    if len(parts) == 2 and parts[1].strip() == ref:
+                        return parts[0].strip()
+    except Exception:
+        pass
+    return ""
+
+
+def resolve_local_sha(base_dir: str) -> str:
+    """Resolves baseline commit SHA from config/build_info.json or local .git/HEAD."""
+    build_info = os.path.join(base_dir, "config", "build_info.json")
+    if os.path.isfile(build_info):
+        try:
+            data = json.loads(open(build_info, "r", encoding="utf-8").read())
+            sha = str((data or {}).get("build_sha", "")).strip()
+            if sha:
+                return sha
+        except Exception:
+            pass
+    return _read_git_head_sha(base_dir)
+
 _ALLOWED_ROOT_FILES = {
     "app_gui.py",
     "bot_engine.py",
@@ -103,25 +146,22 @@ class GitHubUpdater:
         return f"{tok[:4]}...{tok[-4:]}"
 
     def _github_request(self, url: str, token: str, accept: str = "application/vnd.github+json") -> urllib.request.Request:
-        return urllib.request.Request(
-            url,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": accept,
-                "User-Agent": "AutoFishingBot-Updater",
-            },
-        )
+        headers = {
+            "Accept": accept,
+            "User-Agent": "AutoFishingBot-Updater",
+        }
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return urllib.request.Request(url, headers=headers)
 
     def check_for_update(self) -> Dict[str, Any]:
         """Queries GitHub commits API for the latest commit on the target branch."""
         state = self.load_state()
         token = state.get("github_token", "").strip()
-        if not token:
-            return {"status": "no_token"}
 
         repo = state.get("repo") or self.default_repo
         branch = state.get("branch") or self.default_branch
-        installed_sha = state.get("installed_sha", "").strip()
+        installed_sha = state.get("installed_sha", "").strip() or resolve_local_sha(self.base_dir)
 
         url = f"https://api.github.com/repos/{repo}/commits/{branch}"
         req = self._github_request(url, token)
@@ -130,7 +170,12 @@ class GitHubUpdater:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code in (401, 403, 404):
-                return {"status": "auth_error", "message": f"GitHub HTTP {e.code} (kiểm tra lại Token hoặc quyền repo)."}
+                hint = (
+                    "kiểm tra lại Token hoặc quyền repo"
+                    if token
+                    else "hết lượt miễn phí theo IP hoặc repo đang riêng tư — có thể nhập Token"
+                )
+                return {"status": "auth_error", "message": f"GitHub HTTP {e.code} ({hint})."}
             return {"status": "network_error", "message": f"GitHub HTTP {e.code}"}
         except Exception as e:
             return {"status": "network_error", "message": str(e)}
@@ -164,8 +209,6 @@ class GitHubUpdater:
         """Downloads branch zipball and overwrites code/UI/templates while preserving user data."""
         state = self.load_state()
         token = state.get("github_token", "").strip()
-        if not token:
-            return {"ok": False, "message": "Chưa cấu hình GitHub Token."}
 
         repo = state.get("repo") or self.default_repo
         branch = state.get("branch") or self.default_branch

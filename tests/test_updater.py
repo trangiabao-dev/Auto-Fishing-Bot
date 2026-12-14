@@ -24,14 +24,34 @@ class _FakeResponse:
         return False
 
 
-def test_updater_token_isolation_and_no_token_check(tmp_path):
+def test_updater_token_isolation_and_public_no_token_check(tmp_path, monkeypatch):
     from core.updater import GitHubUpdater
 
     cfg_path = tmp_path / "config.json"
     cfg_path.write_text(json.dumps({"fishing": {"control_mode": "pc_keyboard"}}), encoding="utf-8")
 
+    seen_auth = []
+
+    def _fake_urlopen(req, timeout=6.0):
+        seen_auth.append(req.get_header("Authorization"))
+        payload = json.dumps(
+            {
+                "sha": "pub1234567890fedcba",
+                "commit": {
+                    "message": "feat: public repo update",
+                    "committer": {"date": "2026-12-14T15:00:00Z"},
+                },
+            }
+        ).encode("utf-8")
+        return _FakeResponse(payload)
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen)
+
     updater = GitHubUpdater(base_dir=str(tmp_path))
-    assert updater.check_for_update()["status"] == "no_token"
+    res = updater.check_for_update()
+    assert res["status"] == "update_available"
+    assert res["short_sha"] == "pub1234"
+    assert seen_auth[-1] is None  # Public check must NOT send Authorization header
 
     updater.set_token("ghp_secret_read_only_123")
     assert updater.has_token() is True
@@ -41,6 +61,32 @@ def test_updater_token_isolation_and_no_token_check(tmp_path):
     state_file = tmp_path / "config" / "updater_state.json"
     assert state_file.is_file()
     assert json.loads(state_file.read_text(encoding="utf-8"))["github_token"] == "ghp_secret_read_only_123"
+
+    updater.check_for_update()
+    assert seen_auth[-1] == "Bearer ghp_secret_read_only_123"
+
+
+def test_updater_apply_update_without_token_on_public_repo(tmp_path, monkeypatch):
+    from core.updater import GitHubUpdater
+
+    (tmp_path / "app_gui.py").write_text("OLD", encoding="utf-8")
+    buf = io.BytesIO()
+    prefix = "trangiabao-dev-Auto-Fishing-Bot-pub1234"
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"{prefix}/app_gui.py", "NEW_PUBLIC")
+
+    seen_auth = []
+
+    def _fake_urlopen(req, timeout=30.0):
+        seen_auth.append(req.get_header("Authorization"))
+        return _FakeResponse(buf.getvalue())
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen)
+    updater = GitHubUpdater(base_dir=str(tmp_path))
+    res = updater.apply_update(target_sha="pub1234567890fedcba")
+    assert res["ok"] is True
+    assert seen_auth == [None]
+    assert (tmp_path / "app_gui.py").read_text(encoding="utf-8") == "NEW_PUBLIC"
 
 
 def test_updater_check_for_update_states(tmp_path, monkeypatch):
@@ -247,3 +293,50 @@ def test_prepare_release_config_resets_personal_character_to_auto(tmp_path):
     assert loaded_dst["ui"]["mascot_id"] == "electro_cloud"
     # Source config must NOT be mutated
     assert loaded_src["fishing"]["selected_character"] == "columbinaa.png"
+
+
+def test_updater_resolves_local_sha_from_build_info_and_git_head(tmp_path, monkeypatch):
+    from core.updater import GitHubUpdater
+
+    remote_sha = "a5969ee21fc5b47d15251e360b87a018905ca9ed"
+    payload = json.dumps(
+        {
+            "sha": remote_sha,
+            "commit": {"message": "fix: test", "committer": {"date": "2026-12-14T15:00:00Z"}},
+        }
+    ).encode("utf-8")
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=6.0: _FakeResponse(payload))
+
+    # 1. Fallback to .git/HEAD -> .git/refs/heads/main when running from dev repo
+    git_dir = tmp_path / ".git" / "refs" / "heads"
+    git_dir.mkdir(parents=True)
+    (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (git_dir / "main").write_text(remote_sha + "\n", encoding="utf-8")
+
+    updater = GitHubUpdater(base_dir=str(tmp_path))
+    assert updater.check_for_update()["status"] == "up_to_date"
+
+    # 2. Fallback to config/build_info.json when packaged without .git
+    import shutil
+    shutil.rmtree(tmp_path / ".git")
+    (tmp_path / "config").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "build_info.json").write_text(
+        json.dumps({"build_sha": remote_sha}), encoding="utf-8"
+    )
+    assert updater.check_for_update()["status"] == "up_to_date"
+
+    # 3. Explicit installed_sha in updater_state.json takes precedence over stale build_info.json
+    st = updater.load_state()
+    st["installed_sha"] = "old0000000000000000000000000000000000000"
+    updater.save_state(st)
+    assert updater.check_for_update()["status"] == "update_available"
+
+
+def test_write_build_info_records_sha(tmp_path, monkeypatch):
+    from build_exe import write_build_info
+
+    monkeypatch.setenv("GITHUB_SHA", "deadbeef1234567890abcdef1234567890abcdef")
+    out_path = tmp_path / "dist_cfg" / "build_info.json"
+    sha = write_build_info(str(tmp_path), str(out_path))
+    assert sha == "deadbeef1234567890abcdef1234567890abcdef"
+    assert json.loads(out_path.read_text(encoding="utf-8"))["build_sha"] == sha

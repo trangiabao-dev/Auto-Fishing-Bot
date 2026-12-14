@@ -24,6 +24,18 @@ def prepare_release_config(src_config_path: str, dst_config_path: str) -> dict:
         json.dump(data, f, indent=2, ensure_ascii=False)
     return data
 
+
+def write_build_info(base_dir: str, dst_path: str) -> str:
+    """Writes build_info.json with the commit SHA so packaged releases know their baseline version."""
+    from core.updater import resolve_local_sha
+
+    sha = os.environ.get("GITHUB_SHA", "").strip() or resolve_local_sha(base_dir)
+    if sha:
+        os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+        with open(dst_path, "w", encoding="utf-8") as f:
+            json.dump({"build_sha": sha}, f, indent=2)
+    return sha
+
 def get_pyinstaller_command(base_dir: str) -> list:
     """Builds the PyInstaller command list, attaching assets/app_icon.ico when present."""
     cmd = [
@@ -133,6 +145,7 @@ def build():
     src_farm_cfg = os.path.join(base_dir, "config", "farm_config.json")
     if os.path.exists(src_farm_cfg):
         shutil.copy2(src_farm_cfg, os.path.join(dst_cfg_dir, "farm_config.json"))
+    write_build_info(base_dir, os.path.join(dst_cfg_dir, "build_info.json"))
 
     # Đảm bảo thư mục debug_hut_ca và telemetry có sẵn cấu trúc (kèm file giữ chỗ để zip không bỏ sót thư mục rỗng)
     os.makedirs(os.path.join(dist_dir, "debug_hut_ca", "anh"), exist_ok=True)

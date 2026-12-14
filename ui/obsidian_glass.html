@@ -6114,28 +6114,26 @@
     });
   }
 
-  function handleUpdateClick() {
-    callApi("get_updater_state").then(function (st) {
-      if (!st) {
-        showToast("Chỉ kiểm tra cập nhật khi chạy trong ứng dụng.");
-        return;
-      }
-      if (!st.has_token) {
-        openModal({
-          title: "Cấu hình cập nhật GitHub",
-          desc: "Nhập GitHub Personal Access Token để kiểm tra và tự động cập nhật bản mới.",
-          input1: { type: "password", placeholder: "ghp_..." },
-          okText: "Lưu & Kiểm tra"
-        }).then(function (ans) {
-          if (!ans.ok || !ans.input1.trim()) return;
-          showToast("Đang kiểm tra bản cập nhật...");
-          callApi("save_github_token", ans.input1.trim()).then(handleUpdateCheckResult);
-        });
-        return;
-      }
+  function promptGithubTokenModal(desc) {
+    openModal({
+      title: "Cấu hình GitHub Token (Tùy chọn)",
+      desc: desc || "Repo công khai không cần Token. Chỉ nhập khi vượt giới hạn miễn phí (HTTP 403) hoặc dùng repo riêng tư.",
+      input1: { type: "password", placeholder: "ghp_..." },
+      okText: "Lưu & Kiểm tra"
+    }).then(function (ans) {
+      if (!ans.ok || !ans.input1.trim()) return;
       showToast("Đang kiểm tra bản cập nhật...");
-      callApi("check_for_update").then(handleUpdateCheckResult);
+      callApi("save_github_token", ans.input1.trim()).then(handleUpdateCheckResult);
     });
+  }
+
+  function handleUpdateClick() {
+    if (!window.pywebview || !window.pywebview.api) {
+      showToast("Chỉ kiểm tra cập nhật khi chạy trong ứng dụng.");
+      return;
+    }
+    showToast("Đang kiểm tra bản cập nhật...");
+    callApi("check_for_update").then(handleUpdateCheckResult);
   }
 
   function handleUpdateCheckResult(res) {
@@ -6145,6 +6143,9 @@
       showToast("Có phiên bản mới (" + (res.short_sha || "new") + ")!");
     } else if (res.status === "up_to_date") {
       showToast("Bạn đang dùng phiên bản mới nhất!");
+    } else if (res.status === "auth_error") {
+      showToast(res.message || "Cần GitHub Token để kiểm tra cập nhật.");
+      promptGithubTokenModal(res.message);
     } else {
       showToast(res.message || res.error || "Không thể kiểm tra cập nhật.");
     }

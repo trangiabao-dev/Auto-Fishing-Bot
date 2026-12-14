@@ -404,8 +404,7 @@ class BotAppController:
         if start_timers:
             t = threading.Thread(target=self._auto_clear_loop, daemon=True)
             t.start()
-            if self.updater.has_token():
-                threading.Thread(target=self._startup_update_check, daemon=True).start()
+            threading.Thread(target=self._startup_update_check, daemon=True).start()
 
     def bind_window_callbacks(
         self,

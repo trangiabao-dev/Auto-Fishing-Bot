@@ -42,11 +42,17 @@ from ui.window_win32 import (
     activate_window_foreground,
     apply_windows11_rounded_corners,
     ensure_desktop_shortcut,
+    get_all_monitor_rects,
     get_cursor_pos,
+    get_dpi_scale_at_point,
+    get_dpi_scale_for_hwnd,
     get_foreground_perch_rect,
+    get_monitor_rect_at_point,
     get_primary_screen_wh,
+    get_virtual_screen_rect,
     get_window_hwnd,
     get_window_rect,
+    is_window_visible_and_normal,
     move_window_pos,
     set_app_user_model_id,
     set_high_res_timer,
@@ -300,6 +306,8 @@ class BotAppController:
         self._pet_app_edge_signed: float = 999.0 if self.desktop_pet_enabled else -60.0
         self._pet_return_seq: int = 0
         self._pet_last_return_anchor: Optional[Dict[str, Any]] = None
+        self._pet_dpi: float = get_dpi_scale_at_point(int(sw0 * 0.5), int(sh0 * 0.5))
+        self._app_dpi: float = self._pet_dpi
         self._pet_phys = PetPhysicsState(
             x=float(sw0 * 0.78),
             y=float(sh0 * 0.25),
@@ -636,13 +644,15 @@ class BotAppController:
             self._on_close()
 
     # --- Desktop Pet & Background Tray API ---
-    def _pet_body_px(self) -> int:
-        """Actual visible mascot body collision box (smaller than transparent trail canvas bucket)."""
-        return max(88, min(260, int(round(135.0 * self.desktop_pet_scale))))
+    def _pet_body_px(self, dpi_scale: Optional[float] = None) -> int:
+        """Actual visible mascot body collision box scaled for any monitor DPI (HD..8K)."""
+        dpi = max(0.75, float(dpi_scale if dpi_scale is not None else self._pet_dpi))
+        return max(64, min(900, int(round(135.0 * self.desktop_pet_scale * dpi))))
 
-    def _pet_window_px(self) -> int:
-        """Fallback GDI+ bitmap size."""
-        return max(120, min(360, int(round(160.0 * self.desktop_pet_scale))))
+    def _pet_window_px(self, dpi_scale: Optional[float] = None) -> int:
+        """Fallback GDI+ bitmap size scaled for any monitor DPI."""
+        dpi = max(0.75, float(dpi_scale if dpi_scale is not None else self._pet_dpi))
+        return max(88, min(1080, int(round(160.0 * self.desktop_pet_scale * dpi))))
 
     def is_any_bot_active(self) -> bool:
         fishing_active = self.engine.state not in (BotState.IDLE, BotState.STOPPED)
@@ -731,6 +741,8 @@ class BotAppController:
             "bonk_dir": int(phys.bonk_dir),
             "phase": str(phys.phase),
             "app_edge_signed": float(self._pet_app_edge_signed),
+            "pet_dpi": float(self._pet_dpi),
+            "app_dpi": float(self._app_dpi),
         }
 
     def push_desktop_pet_frame(self, data_url: str, size_px: int = 220) -> Dict[str, Any]:
@@ -783,16 +795,16 @@ class BotAppController:
         raw_main = self._on_main_rect() if callable(self._on_main_rect) else None
         main_rect = (
             raw_main
-            if (
-                raw_main is not None
-                and not self.is_in_tray
-                and raw_main[0] > -10000
-                and raw_main[2] >= 200
-                and raw_main[3] >= 120
-            )
+            if (raw_main is not None and not self.is_in_tray and raw_main[2] >= 200 and raw_main[3] >= 120)
             else None
         )
-        sw, sh = get_primary_screen_wh()
+        all_monitors = get_all_monitor_rects(work_area=False)
+        app_dpi = (
+            get_dpi_scale_at_point(main_rect[0] + main_rect[2] // 2, main_rect[1] + main_rect[3] // 2)
+            if main_rect is not None
+            else self._pet_dpi
+        )
+        self._app_dpi = app_dpi
         trigger_bonk = False
 
         with self._pet_lock:
@@ -813,15 +825,28 @@ class BotAppController:
             bonk_timer = self._pet_phys.bonk_timer
             bonk_dir = self._pet_phys.bonk_dir
 
+            def _point_on_any_mon(px: float, py: float, pad: float) -> bool:
+                for rm in all_monitors:
+                    if (rm[0] + pad <= px <= rm[0] + rm[2] - pad) and (rm[1] + pad <= py <= rm[1] + rm[3] - pad):
+                        return True
+                return False
+
             def _compute_exit_target(px: float, py: float, facing_yaw: int = 1) -> Tuple[float, float]:
                 if eff_mode == "region" and reg_obj is not None:
                     return (reg_obj.x + reg_obj.w * 0.5, reg_obj.y + reg_obj.h * 0.5)
                 if main_rect is not None:
                     mx, my, mw, mh = main_rect
-                    out_right = mx + mw + 185.0
-                    out_left = mx - 185.0
-                    can_right = (out_right + 85 < sw)
-                    can_left = (out_left - 85 >= 0)
+                    mon_x, mon_y, mon_w, mon_h = get_monitor_rect_at_point(
+                        mx + mw // 2, my + mh // 2, work_area=True
+                    )
+                    step_out = 185.0 * app_dpi
+                    edge_pad = 75.0 * app_dpi
+                    out_right = mx + mw + step_out
+                    out_left = mx - step_out
+                    ty_out = max(mon_y + 90.0 * app_dpi, min(float(mon_y + mon_h) - 110.0 * app_dpi, py - 18.0 * app_dpi))
+
+                    can_right = _point_on_any_mon(out_right, ty_out, edge_pad)
+                    can_left = _point_on_any_mon(out_left, ty_out, edge_pad)
                     if facing_yaw >= 0 and can_right:
                         tx_out = out_right
                     elif facing_yaw < 0 and can_left:
@@ -831,31 +856,36 @@ class BotAppController:
                     elif can_left:
                         tx_out = out_left
                     else:
-                        tx_out = min(float(sw - 95), max(95.0, out_right))
-                    ty_out = max(90.0, min(float(sh - 120), py - 18.0))
+                        tx_out = min(float(mon_x + mon_w) - 95.0 * app_dpi, max(float(mon_x) + 95.0 * app_dpi, out_right))
                     return (tx_out, ty_out)
-                return (min(float(sw - 120), max(120.0, px + 180.0)), max(90.0, min(float(sh - 120), py)))
+                mon_x, mon_y, mon_w, mon_h = get_monitor_rect_at_point(int(px), int(py), work_area=True)
+                return (
+                    min(float(mon_x + mon_w) - 110.0 * app_dpi, max(float(mon_x) + 110.0 * app_dpi, px + 180.0 * app_dpi)),
+                    max(float(mon_y) + 90.0 * app_dpi, min(float(mon_y + mon_h) - 110.0 * app_dpi, py)),
+                )
 
             if isinstance(enabled, bool):
                 if enabled:
                     if prev_phase == "in_app":
-                        # Xuất phát từ đúng vị trí & quán tính trong app -> bay mượt ra ngoài
+                        # Xuất phát từ đúng vị trí & quán tính trong app (trên bất kỳ màn hình nào)
                         init_vx, init_vy = 0.0, 0.0
+                        self._pet_dpi = app_dpi
                         if main_rect is not None:
                             mx, my, mw, mh = main_rect
-                            dpr_a = float(anchor.get("dpr") or 1.0) if isinstance(anchor, dict) else 1.0
+                            dpr_a = float(anchor.get("dpr") or app_dpi) if isinstance(anchor, dict) else app_dpi
+                            max_v = 220.0 * app_dpi
                             if isinstance(anchor, dict) and "norm_x" in anchor and "norm_y" in anchor:
                                 cur_x = mx + float(anchor["norm_x"]) * mw
                                 cur_y = my + float(anchor["norm_y"]) * mh
                                 cur_yaw = 1 if int(anchor.get("yaw", 1)) >= 0 else -1
-                                init_vx = max(-220.0, min(220.0, float(anchor.get("vx", 0.0)) * dpr_a))
-                                init_vy = max(-220.0, min(220.0, float(anchor.get("vy", 0.0)) * dpr_a))
+                                init_vx = max(-max_v, min(max_v, float(anchor.get("vx", 0.0)) * dpr_a))
+                                init_vy = max(-max_v, min(max_v, float(anchor.get("vy", 0.0)) * dpr_a))
                             elif isinstance(anchor, dict) and "local_x" in anchor and "local_y" in anchor:
                                 cur_x = mx + float(anchor["local_x"]) * dpr_a
                                 cur_y = my + float(anchor["local_y"]) * dpr_a
                                 cur_yaw = 1 if int(anchor.get("yaw", 1)) >= 0 else -1
-                                init_vx = max(-220.0, min(220.0, float(anchor.get("vx", 0.0)) * dpr_a))
-                                init_vy = max(-220.0, min(220.0, float(anchor.get("vy", 0.0)) * dpr_a))
+                                init_vx = max(-max_v, min(max_v, float(anchor.get("vx", 0.0)) * dpr_a))
+                                init_vy = max(-max_v, min(max_v, float(anchor.get("vy", 0.0)) * dpr_a))
                             else:
                                 cur_x = mx + mw * 0.5
                                 cur_y = my + mh * 0.5
@@ -867,12 +897,11 @@ class BotAppController:
                         self._pet_enabled_at = time.perf_counter()
                     else:
                         # Đang bay ra / bay về / ngoài màn hình mà bấm spam "Ra ngoài":
-                        # Giữ nguyên tọa độ hiện tại, chỉ hủy choáng & đổi mục tiêu bay ra!
                         bonk_timer = 0.0
                         if main_rect is not None:
                             _, out_d, _, _ = eval_app_edge_relation(cur_x, cur_y, main_rect)
-                            if out_d < 85.0 or (eff_mode == "region" and reg_obj is not None):
-                                cur_tx, cur_ty = _compute_exit_target(cur_x, cur_y)
+                            if out_d < 85.0 * app_dpi or (eff_mode == "region" and reg_obj is not None):
+                                cur_tx, cur_ty = _compute_exit_target(cur_x, cur_y, cur_yaw)
                                 new_phase = "exiting"
                             else:
                                 new_phase = "outside"
@@ -881,7 +910,6 @@ class BotAppController:
                 else:
                     if prev_phase != "in_app":
                         if main_rect is None:
-                            # Cửa sổ app đang ẩn dưới khay -> thu gọn ngay về in_app
                             new_phase = "in_app"
                             bonk_timer = 0.0
                             self._js_pet_frame_ready = False
@@ -891,10 +919,10 @@ class BotAppController:
                             cur_ty = my + mh * 0.52
                             new_phase = "returning"
 
-                            # Nếu pet đang bay ra mà gần/sát mép app khi ấn Thu về -> ĐẬP ĐẦU CHOÁNG!
+                            # Đập đầu choáng ở mép app (tự chuẩn hóa theo DPI màn hình chứa app)
                             min_in, out_d, nx, ny = eval_app_edge_relation(cur_x, cur_y, main_rect)
                             now_t = time.perf_counter()
-                            near_app_edge = (min_in <= 65.0 and out_d <= 95.0)
+                            near_app_edge = (min_in <= 65.0 * app_dpi and out_d <= 95.0 * app_dpi)
                             if (
                                 prev_phase == "exiting"
                                 and near_app_edge
@@ -903,14 +931,12 @@ class BotAppController:
                                 self._pet_last_bonk_at = now_t
                                 bonk_timer = 1.18
                                 if min_in > 0.0:
-                                    # Đang vừa chạm mép từ phía trong -> bật nhẹ ngược lại
-                                    cur_vx = -nx * 195.0
-                                    cur_vy = -ny * 150.0 - 55.0
+                                    cur_vx = -nx * 195.0 * app_dpi
+                                    cur_vy = -ny * 150.0 * app_dpi - 55.0 * app_dpi
                                     bonk_dir = 1 if nx >= 0 else -1
                                 else:
-                                    # Vừa ló ra sát mép ngoài -> đập đầu vô viền ngoài app rồi bật nhẹ ra
-                                    cur_vx = nx * 215.0
-                                    cur_vy = ny * 165.0 - 60.0
+                                    cur_vx = nx * 215.0 * app_dpi
+                                    cur_vy = ny * 165.0 * app_dpi - 60.0 * app_dpi
                                     bonk_dir = -1 if nx >= 0 else 1
                                 cur_yaw = bonk_dir
                                 trigger_bonk = True
@@ -1013,8 +1039,9 @@ class BotAppController:
             )
 
     def pet_drag_end(self, throw_vx: float = 0.0, throw_vy: float = 0.0) -> None:
-        tvx = max(-1150.0, min(1150.0, float(throw_vx or 0.0)))
-        tvy = max(-1150.0, min(1150.0, float(throw_vy or 0.0)))
+        max_throw = 1150.0 * max(1.0, self._pet_dpi)
+        tvx = max(-max_throw, min(max_throw, float(throw_vx or 0.0)))
+        tvy = max(-max_throw, min(max_throw, float(throw_vy or 0.0)))
         with self._pet_lock:
             self._pet_phys = PetPhysicsState(
                 x=self._pet_phys.x,
@@ -1602,19 +1629,24 @@ class BotAppController:
 
 
 PET_MENU_SIZE: Tuple[int, int] = (256, 360)
+TRAY_MENU_SIZE: Tuple[int, int] = (256, 158)
 
 
 class PetMenuBridge:
-    """Isolated JS-API bridge for the Obsidian Glass Desktop Pet popup menu."""
+    """Isolated JS-API bridge for both Desktop Pet and System Tray Obsidian Glass popup menus."""
 
     def __init__(self, app: "AutoFishingApp") -> None:
         self._app = app
 
     def get_state(self) -> Dict[str, Any]:
-        r, g, b = self._app.controller.get_theme_accent_rgb()
+        ctrl = self._app.controller
+        r, g, b = ctrl.get_theme_accent_rgb()
         return {
-            "theme": self._app.controller.ui_theme,
-            "mode": self._app.controller.desktop_pet_mode,
+            "variant": self._app._pet_menu_variant,
+            "theme": ctrl.ui_theme,
+            "mode": ctrl.desktop_pet_mode,
+            "pet_enabled": ctrl.desktop_pet_enabled,
+            "startup_enabled": ctrl.windows_startup,
             "accent_rgb": [r, g, b],
         }
 
@@ -1630,6 +1662,10 @@ class PetMenuBridge:
             ctrl.trigger_desktop_pet_action(value)
         elif action == "open_app":
             ctrl.restore_from_tray()
+        elif action == "toggle_pet":
+            ctrl.set_desktop_pet(enabled=not ctrl.desktop_pet_enabled)
+        elif action == "toggle_startup":
+            ctrl.set_desktop_pet(startup=not ctrl.windows_startup)
         elif action == "disable_pet":
             ctrl.set_desktop_pet(enabled=False)
         elif action == "exit_app":
@@ -1639,7 +1675,6 @@ class PetMenuBridge:
     def dismiss(self) -> Dict[str, Any]:
         self._app._hide_pet_menu_popup()
         return {"ok": True}
-
 
 class AutoFishingApp:
     """PyWebView desktop shell hosting the Obsidian Glass UI and BotAppController."""
@@ -1698,6 +1733,7 @@ class AutoFishingApp:
         self._pet_menu_hwnd: Optional[int] = None
         self._pet_menu_styled: bool = False
         self._pet_menu_opened_at: float = 0.0
+        self._pet_menu_variant: str = "pet"
 
         pet_menu_html = os.path.join(BASE_DIR, "ui", "pet_menu.html")
         self._pet_menu_bridge = PetMenuBridge(self)
@@ -1731,6 +1767,7 @@ class AutoFishingApp:
                 "pet_drag_end": self.controller.pet_drag_end,
                 "pet_action": self.controller.trigger_desktop_pet_action,
                 "open_pet_menu": self._show_pet_menu_popup,
+                "open_tray_menu": self._show_tray_menu_popup,
                 "get_pet_mode": lambda: self.controller.desktop_pet_mode,
                 "get_accent_rgb": self.controller.get_theme_accent_rgb,
                 "get_menu_state": lambda: {
@@ -1743,7 +1780,7 @@ class AutoFishingApp:
         self.controller._on_pet_raise = self.tray_host.raise_pet_topmost
         self.controller._on_pet_menu = self._show_pet_menu_popup
         self.controller._on_pet_region_select = self.tray_host.open_region_selector
-        self.controller._on_main_rect = lambda: get_window_rect(self._ensure_hwnd())
+        self.controller._on_main_rect = self._get_visible_main_rect
         self.controller._on_pet_png_frame = self.tray_host.update_pet_png_frame
         self.controller._on_pet_happy = self.tray_host.get_happy_remaining
 
@@ -1816,6 +1853,12 @@ class AutoFishingApp:
             self.hwnd = get_window_hwnd(self.window)
         return self.hwnd
 
+    def _get_visible_main_rect(self) -> Optional[Tuple[int, int, int, int]]:
+        hwnd = self._ensure_hwnd()
+        if not is_window_visible_and_normal(hwnd):
+            return None
+        return get_window_rect(hwnd)
+
     def _on_window_loaded(self) -> None:
         hwnd = self._ensure_hwnd()
         if hwnd:
@@ -1880,53 +1923,34 @@ class AutoFishingApp:
             self._pet_menu_styled = True
         return hwnd
 
-    def _show_pet_menu_popup(
+    def _open_popup_menu(
         self,
         screen_x: int,
         screen_y: int,
-        current_mode: Optional[str] = None,
+        variant: str,
+        base_size: Tuple[int, int],
+        state_dict: Dict[str, Any],
     ) -> None:
-        mode = current_mode or self.controller.desktop_pet_mode
-        r, g, b = self.controller.get_theme_accent_rgb()
-        payload = json.dumps(
-            {
-                "theme": self.controller.ui_theme,
-                "mode": mode,
-                "accent_rgb": [r, g, b],
-            },
-            ensure_ascii=False,
-        )
+        self._pet_menu_variant = variant
+        payload = json.dumps(state_dict, ensure_ascii=False)
 
         def _open() -> None:
             hwnd = self._ensure_pet_menu_styled()
-            sw, sh = get_primary_screen_wh()
-            margin = 8
+            wx, wy, ww, wh = get_monitor_rect_at_point(int(screen_x), int(screen_y), work_area=True)
+            mon_dpi = get_dpi_scale_at_point(int(screen_x), int(screen_y))
+            margin = int(round(8 * mon_dpi))
+            target_w = max(210, int(round(base_size[0] * mon_dpi)))
+            target_h = max(120, int(round(base_size[1] * mon_dpi)))
 
             def _clamp(mw: int, mh: int) -> Tuple[int, int]:
-                px = screen_x if (screen_x + mw + margin <= sw) else (screen_x - mw)
-                py = screen_y if (screen_y + mh + margin <= sh) else (screen_y - mh)
+                right = wx + ww
+                bottom = wy + wh
+                px = screen_x if (screen_x + mw + margin <= right) else (screen_x - mw)
+                py = screen_y if (screen_y + mh + margin <= bottom) else (screen_y - mh)
                 return (
-                    max(margin, min(sw - mw - margin, int(px))),
-                    max(margin, min(sh - mh - margin, int(py))),
+                    max(wx + margin, min(right - mw - margin, int(px))),
+                    max(wy + margin, min(bottom - mh - margin, int(py))),
                 )
-
-            if hwnd:
-                rc = get_window_rect(hwnd)
-                mw, mh = (rc[2], rc[3]) if rc else PET_MENU_SIZE
-                px, py = _clamp(mw, mh)
-                move_window_pos(hwnd, px, py)
-
-            self._pet_menu_opened_at = time.perf_counter()
-            self.pet_menu_window.show()
-
-            hwnd = self._ensure_pet_menu_styled()
-            if hwnd:
-                rc = get_window_rect(hwnd)
-                mw, mh = (rc[2], rc[3]) if rc else PET_MENU_SIZE
-                px, py = _clamp(mw, mh)
-                move_window_pos(hwnd, px, py)
-                set_window_topmost(hwnd, True)
-                activate_window_foreground(hwnd)
 
             try:
                 self.pet_menu_window.evaluate_js(
@@ -1935,7 +1959,58 @@ class AutoFishingApp:
             except Exception:
                 pass
 
+            if hwnd:
+                px, py = _clamp(target_w, target_h)
+                move_window_pos(hwnd, px, py, target_w, target_h, topmost=True)
+
+            self._pet_menu_opened_at = time.perf_counter()
+            self.pet_menu_window.show()
+
+            hwnd = self._ensure_pet_menu_styled()
+            if hwnd:
+                px, py = _clamp(target_w, target_h)
+                move_window_pos(hwnd, px, py, target_w, target_h, topmost=True)
+                activate_window_foreground(hwnd)
+
         self._dispatch_window_action(_open, delay=0.01)
+
+    def _show_pet_menu_popup(
+        self,
+        screen_x: int,
+        screen_y: int,
+        current_mode: Optional[str] = None,
+    ) -> None:
+        ctrl = self.controller
+        r, g, b = ctrl.get_theme_accent_rgb()
+        self._open_popup_menu(
+            screen_x=screen_x,
+            screen_y=screen_y,
+            variant="pet",
+            base_size=PET_MENU_SIZE,
+            state_dict={
+                "variant": "pet",
+                "theme": ctrl.ui_theme,
+                "mode": current_mode or ctrl.desktop_pet_mode,
+                "accent_rgb": [r, g, b],
+            },
+        )
+
+    def _show_tray_menu_popup(self, screen_x: int, screen_y: int) -> None:
+        ctrl = self.controller
+        r, g, b = ctrl.get_theme_accent_rgb()
+        self._open_popup_menu(
+            screen_x=screen_x,
+            screen_y=screen_y,
+            variant="tray",
+            base_size=TRAY_MENU_SIZE,
+            state_dict={
+                "variant": "tray",
+                "theme": ctrl.ui_theme,
+                "pet_enabled": ctrl.desktop_pet_enabled,
+                "startup_enabled": ctrl.windows_startup,
+                "accent_rgb": [r, g, b],
+            },
+        )
 
     def _hide_pet_menu_popup(self) -> None:
         self._dispatch_window_action(self.pet_menu_window.hide, delay=0.01)
@@ -1949,7 +2024,10 @@ class AutoFishingApp:
             last_t = t0
             idle_since = None
             last_perch_check = 0.0
+            last_mon_check = 0.0
             cached_perch_rect: Optional[Rect] = None
+            cached_monitor_rects: List[Rect] = [Rect(*r) for r in get_all_monitor_rects(work_area=True)]
+            cached_vrect = Rect(*get_virtual_screen_rect())
 
             while not self._pet_stop.is_set():
                 now_t = time.perf_counter()
@@ -1958,26 +2036,41 @@ class AutoFishingApp:
                 t_sec = now_t - t0
 
                 if self.controller.desktop_pet_phase != "in_app":
-                    sw, sh = get_primary_screen_wh()
-                    screen_rect = Rect(0, 0, sw, sh)
+                    if (now_t - last_mon_check) >= 1.0:
+                        last_mon_check = now_t
+                        cached_monitor_rects = [Rect(*r) for r in get_all_monitor_rects(work_area=True)]
+                        cached_vrect = Rect(*get_virtual_screen_rect())
+
+                    with self.controller._pet_lock:
+                        px_now, py_now = self.controller._pet_phys.x, self.controller._pet_phys.y
+
+                    pet_dpi = get_dpi_scale_at_point(int(round(px_now)), int(round(py_now)))
+                    main_h = self._ensure_hwnd() or 0
+                    app_dpi = get_dpi_scale_for_hwnd(main_h) if main_h else pet_dpi
+                    self.controller._pet_dpi = pet_dpi
+                    self.controller._app_dpi = app_dpi
+
                     bot_active = self.controller.is_any_bot_active()
                     avoid = self.controller.get_pet_avoid_rects()
-                    body_sz = self.controller._pet_body_px()
+                    body_sz = self.controller._pet_body_px(pet_dpi)
 
                     cur_phase = self.controller.desktop_pet_phase
                     cur_mode = self.controller.desktop_pet_mode
                     cursor_pt = get_cursor_pos() if (cur_mode == "follow" and not bot_active) else None
 
                     app_rect_obj: Optional[Rect] = None
-                    if cur_phase in ("exiting", "returning") and not self.controller.is_in_tray:
-                        mrc = get_window_rect(self._ensure_hwnd())
-                        if mrc is not None and mrc[0] > -10000 and mrc[2] >= 200 and mrc[3] >= 120:
+                    if (
+                        cur_phase in ("exiting", "returning")
+                        and not self.controller.is_in_tray
+                        and is_window_visible_and_normal(main_h)
+                    ):
+                        mrc = get_window_rect(main_h)
+                        if mrc is not None and mrc[2] >= 200 and mrc[3] >= 120:
                             app_rect_obj = Rect(*mrc)
 
                     if cur_phase == "outside" and cur_mode == "free" and not bot_active:
                         if (now_t - last_perch_check) >= 0.45:
                             last_perch_check = now_t
-                            main_h = self._ensure_hwnd() or 0
                             fg_rc = get_foreground_perch_rect(
                                 exclude_hwnds=(main_h, self.tray_host.pet_hwnd)
                             )
@@ -1991,13 +2084,15 @@ class AutoFishingApp:
                         phys = step_pet_physics(
                             self.controller._pet_phys,
                             dt=dt,
-                            screen_rect=screen_rect,
+                            screen_rect=cached_vrect,
                             pet_size=body_sz,
                             avoid_rects=avoid,
                             cursor_pos=cursor_pt,
                             perch_rect=cached_perch_rect,
                             bot_active=bot_active,
                             app_rect=app_rect_obj,
+                            monitor_rects=cached_monitor_rects,
+                            dpi_scale=pet_dpi,
                         )
                         self.controller._pet_phys = phys
                         self.controller.desktop_pet_phase = phys.phase

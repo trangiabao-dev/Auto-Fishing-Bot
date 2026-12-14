@@ -128,7 +128,7 @@
   function syncCanvasSize() {
     var cw = Math.max(320, Math.round(shell.clientWidth || 430));
     var ch = Math.max(180, Math.round(shell.clientHeight || 525));
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var dpr = Math.min(window.devicePixelRatio || 1, 4);
     var needW = Math.round(cw * dpr), needH = Math.round(ch * dpr);
     if (canvas.width !== needW || canvas.height !== needH || W !== cw || H !== ch) {
       W = cw; H = ch;
@@ -1204,6 +1204,7 @@
   var offTargetScale = 1.0;
   var offBorderBlend = 0.0;
   var offEffectiveScale = 1.0;
+  var offDisplayDpi = 1.0;
   var offYaw = 1.0;
   var offTilt = 0.0;
   var offHeadTilt = 0.0;
@@ -1220,11 +1221,11 @@
   var offAction = { type: "", t: 0, dur: 0, fired: false, seq: 0 };
   for (var ot = 0; ot < TRAIL_LEN; ot++) offTrail.push({ x: -ot * 4.2, y: ot * 0.8 });
 
-  /* 3 nấc kích thước cố định: kéo thanh scale bên trong 1 nấc KHÔNG đổi size HWND -> 0 rung */
-  function resolveDesktopBucketPx(sc) {
-    if (sc <= 1.05) return 220;
-    if (sc <= 1.55) return 320;
-    return 420;
+  /* Khung ảnh chia nấc 80px tự giãn theo DPI (HD -> 8K): 0 cắt viền, 0 rung khi kéo slider */
+  function resolveDesktopBucketPx(maxRenderScale) {
+    var raw = Math.ceil(190 * Math.max(0.8, Number(maxRenderScale) || 1.0));
+    var stepped = Math.ceil(raw / 80) * 80;
+    return clamp(stepped, 220, 960);
   }
 
   function spawnOffParticle(def, pal, x, y, vx, vy, size, maxLife, kind) {
@@ -1305,25 +1306,38 @@
     }
     offScale += (offTargetScale - offScale) * (1 - Math.exp(-14 * dt));
 
-    /* Thu nhỏ dần khi bước ra khỏi mép app (0 -> +120px) & to dần khi đi vào qua mép (+30px -> -55px) */
-    var dprScale = Math.min(global.devicePixelRatio || 1, 2);
+    /* Chuẩn hóa kích thước theo Per-Monitor DPI (HD -> 8K) & thu nhỏ mượt khi rời mép app */
+    var winDpr = Math.min(global.devicePixelRatio || 1, 4);
+    var appDpi = (stateSnap && typeof stateSnap.app_dpi === "number" && stateSnap.app_dpi > 0)
+      ? clamp(stateSnap.app_dpi, 0.75, 4.0)
+      : winDpr;
+    var petDpi = (stateSnap && typeof stateSnap.pet_dpi === "number" && stateSnap.pet_dpi > 0)
+      ? clamp(stateSnap.pet_dpi, 0.75, 4.0)
+      : appDpi;
+
+    offDisplayDpi += (petDpi - offDisplayDpi) * (1 - Math.exp(-9 * dt));
+
     var petPhase = (stateSnap && stateSnap.phase) || "outside";
     var edgeSigned = (stateSnap && typeof stateSnap.app_edge_signed === "number")
       ? stateSnap.app_edge_signed
-      : 999;
+      : 9999;
+    var edgeLogical = edgeSigned / Math.max(0.75, appDpi);
     var targetBorderBlend = 0.0;
     if (petPhase === "exiting") {
-      var outU = clamp(edgeSigned / 120.0, 0.0, 1.0);
+      var outU = clamp(edgeLogical / 120.0, 0.0, 1.0);
       targetBorderBlend = 1.0 - outU * outU * (3.0 - 2.0 * outU);
     } else if (petPhase === "returning") {
-      var inU = clamp((30.0 - edgeSigned) / 85.0, 0.0, 1.0);
+      var inU = clamp((30.0 - edgeLogical) / 85.0, 0.0, 1.0);
       targetBorderBlend = inU * inU * (3.0 - 2.0 * inU);
     }
     offBorderBlend += (targetBorderBlend - offBorderBlend) * (1 - Math.exp(-11 * dt));
-    var renderScale = offScale * (1.0 + (dprScale - 1.0) * offBorderBlend);
+
+    var outsideScale = offScale * offDisplayDpi * 0.82;
+    var insideScale = offScale * appDpi;
+    var renderScale = outsideScale + (insideScale - outsideScale) * offBorderBlend;
     offEffectiveScale = renderScale;
 
-    var bucketPx = resolveDesktopBucketPx(offTargetScale * Math.min(dprScale, 1.5));
+    var bucketPx = resolveDesktopBucketPx(offTargetScale * Math.max(appDpi, petDpi));
     if (offCanvas.width !== bucketPx || offCanvas.height !== bucketPx) {
       offCanvas.width = bucketPx;
       offCanvas.height = bucketPx;
@@ -1458,7 +1472,7 @@
     var tSX = 1.0, tSY = 1.0;
     var wobbleX = 0.0, wobbleY = 0.0;
     var bob = Math.sin(offTime * (isEsc ? 8.5 : 2.6)) * 2.8;
-    var targetTilt = clamp(vx * 0.0014, -0.24, 0.24);
+    var targetTilt = clamp((vx / Math.max(0.75, petDpi)) * 0.0014, -0.24, 0.24);
     var targetHeadTilt = offAction.type === "affection" ? Math.sin(offAction.t * 9.5) * 0.22 : Math.sin(offTime * 1.6) * 0.06;
     var tilt = targetTilt;
     var headTilt = targetHeadTilt;
@@ -1658,10 +1672,11 @@
       wakeUp(false);
       mascot.idleTime = 0;
       mascot.zzzTimer = 0;
-      var dpr = Math.min(global.devicePixelRatio || 1, 2);
+      var dpr = Math.min(global.devicePixelRatio || 1, 4);
       offScale = mascot.scale;
       offTargetScale = mascot.targetScale;
       offBorderBlend = 1.0;
+      offDisplayDpi = dpr;
       offEffectiveScale = mascot.scale * dpr;
       offYaw = clamp(mascot.yaw, -1, 1);
       offTilt = mascot.tilt;
@@ -1710,7 +1725,7 @@
       var b = getFlightBounds();
       var lx = clamp((Number(normX) || 0.5) * W, b.minX, b.maxX);
       var ly = clamp((Number(normY) || 0.5) * H, b.minY, b.maxY);
-      var dpr = Math.min(global.devicePixelRatio || 1, 2);
+      var dpr = Math.min(global.devicePixelRatio || 1, 4);
       var ivx = clamp((Number(vx) || 0) / Math.max(1, dpr) * 0.42, -160, 160);
       var ivy = clamp((Number(vy) || 0) / Math.max(1, dpr) * 0.42, -160, 160);
 

@@ -6,7 +6,7 @@ from ctypes import wintypes
 import math
 import os
 import time
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 _HWND_TOPMOST = -1
 _HWND_NOTOPMOST = -2
@@ -86,10 +86,22 @@ def get_window_rect(hwnd: Optional[int]) -> Optional[Tuple[int, int, int, int]]:
     return None
 
 
+def is_window_visible_and_normal(hwnd: Optional[int]) -> bool:
+    """True if HWND exists, is visible, and is not minimized (safe for negative multi-monitor coords)."""
+    if not hwnd or not hasattr(ctypes, "windll"):
+        return False
+    try:
+        u32 = ctypes.windll.user32
+        h = wintypes.HWND(hwnd)
+        return bool(u32.IsWindowVisible(h)) and not bool(u32.IsIconic(h))
+    except Exception:
+        return False
+
+
 def get_foreground_perch_rect(
     exclude_hwnds: Tuple[int, ...] = (),
 ) -> Optional[Tuple[int, int, int, int]]:
-    """Returns (x, y, w, h) of a normal foreground window suitable for pet perching, else None."""
+    """Returns (x, y, w, h) of a normal foreground window on any monitor suitable for pet perching."""
     if not hasattr(ctypes, "windll"):
         return None
     try:
@@ -97,14 +109,21 @@ def get_foreground_perch_rect(
         fg = int(u32.GetForegroundWindow() or 0)
         if not fg or fg in exclude_hwnds:
             return None
-        if u32.IsIconic(wintypes.HWND(fg)):
+        if not is_window_visible_and_normal(fg):
             return None
         rc = get_window_rect(fg)
         if rc is None:
             return None
         x, y, w, h = rc
-        sw, sh = get_primary_screen_wh()
-        if (w >= sw - 12 and h >= sh - 48) or y < 64 or w < 220 or h < 120:
+        cx, cy = x + w // 2, y + h // 2
+        mx, my, mw, mh = get_monitor_rect_at_point(cx, cy, work_area=True)
+        dpi = get_dpi_scale_at_point(cx, cy)
+        if (
+            (w >= mw - int(12 * dpi) and h >= mh - int(48 * dpi))
+            or y < my + int(64 * dpi)
+            or w < int(220 * dpi)
+            or h < int(120 * dpi)
+        ):
             return None
         return (x, y, w, h)
     except Exception:
@@ -350,6 +369,15 @@ def move_window_pos(
         return False
 
 
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", wintypes.RECT),
+        ("rcWork", wintypes.RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
 def get_primary_screen_wh() -> Tuple[int, int]:
     """Returns (width, height) of the primary monitor in physical pixels."""
     if not hasattr(ctypes, "windll"):
@@ -359,6 +387,152 @@ def get_primary_screen_wh() -> Tuple[int, int]:
         return (int(u32.GetSystemMetrics(0)) or 1920, int(u32.GetSystemMetrics(1)) or 1080)
     except Exception:
         return (1920, 1080)
+
+
+def get_virtual_screen_rect() -> Tuple[int, int, int, int]:
+    """Returns (x, y, w, h) bounding box covering all attached monitors in physical pixels."""
+    if not hasattr(ctypes, "windll"):
+        return (0, 0, 1920, 1080)
+    try:
+        u32 = ctypes.windll.user32
+        vx = int(u32.GetSystemMetrics(76))  # SM_XVIRTUALSCREEN
+        vy = int(u32.GetSystemMetrics(77))  # SM_YVIRTUALSCREEN
+        vw = int(u32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
+        vh = int(u32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
+        if vw > 0 and vh > 0:
+            return (vx, vy, vw, vh)
+    except Exception:
+        pass
+    sw, sh = get_primary_screen_wh()
+    return (0, 0, sw, sh)
+
+
+def get_all_monitor_rects(work_area: bool = False) -> List[Tuple[int, int, int, int]]:
+    """Enumerates (x, y, w, h) in physical pixels for every active monitor."""
+    if not hasattr(ctypes, "windll"):
+        return [(0, 0, 1920, 1080)]
+    results: List[Tuple[int, int, int, int]] = []
+    try:
+        u32 = ctypes.windll.user32
+        u32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MONITORINFO)]
+        u32.GetMonitorInfoW.restype = wintypes.BOOL
+
+        monitor_enum_proc = ctypes.WINFUNCTYPE(
+            wintypes.BOOL,
+            wintypes.HMONITOR,
+            wintypes.HDC,
+            ctypes.POINTER(wintypes.RECT),
+            wintypes.LPARAM,
+        )
+        u32.EnumDisplayMonitors.argtypes = [
+            wintypes.HDC,
+            ctypes.POINTER(wintypes.RECT),
+            monitor_enum_proc,
+            wintypes.LPARAM,
+        ]
+        u32.EnumDisplayMonitors.restype = wintypes.BOOL
+
+        def _cb(hmon, _hdc, _lprc, _data):
+            mi = _MONITORINFO()
+            mi.cbSize = ctypes.sizeof(_MONITORINFO)
+            if u32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                r = mi.rcWork if work_area else mi.rcMonitor
+                w = int(r.right - r.left)
+                h = int(r.bottom - r.top)
+                if w > 0 and h > 0:
+                    results.append((int(r.left), int(r.top), w, h))
+            return True
+
+        u32.EnumDisplayMonitors(None, None, monitor_enum_proc(_cb), 0)
+    except Exception:
+        pass
+    if results:
+        return results
+    return [get_virtual_screen_rect()]
+
+
+def get_monitor_rect_at_point(
+    x: int,
+    y: int,
+    work_area: bool = False,
+) -> Tuple[int, int, int, int]:
+    """Returns (x, y, w, h) of the monitor nearest to physical screen point (x, y)."""
+    if not hasattr(ctypes, "windll"):
+        return (0, 0, 1920, 1080)
+    try:
+        u32 = ctypes.windll.user32
+        u32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        u32.MonitorFromPoint.restype = wintypes.HMONITOR
+        u32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MONITORINFO)]
+        u32.GetMonitorInfoW.restype = wintypes.BOOL
+
+        hmon = u32.MonitorFromPoint(wintypes.POINT(int(x), int(y)), 2)  # MONITOR_DEFAULTTONEAREST
+        if hmon:
+            mi = _MONITORINFO()
+            mi.cbSize = ctypes.sizeof(_MONITORINFO)
+            if u32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                r = mi.rcWork if work_area else mi.rcMonitor
+                w = int(r.right - r.left)
+                h = int(r.bottom - r.top)
+                if w > 0 and h > 0:
+                    return (int(r.left), int(r.top), w, h)
+    except Exception:
+        pass
+    sw, sh = get_primary_screen_wh()
+    return (0, 0, sw, sh)
+
+
+def get_dpi_scale_at_point(x: int, y: int) -> float:
+    """Returns effective DPI scale factor (e.g. 1.0, 1.25, 1.5, 2.0, 3.0) for monitor at (x, y)."""
+    if not hasattr(ctypes, "windll"):
+        return 1.0
+    try:
+        u32 = ctypes.windll.user32
+        u32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        u32.MonitorFromPoint.restype = wintypes.HMONITOR
+        hmon = u32.MonitorFromPoint(wintypes.POINT(int(x), int(y)), 2)
+        if hmon:
+            shcore = ctypes.windll.shcore
+            shcore.GetDpiForMonitor.argtypes = [
+                wintypes.HMONITOR,
+                ctypes.c_int,
+                ctypes.POINTER(wintypes.UINT),
+                ctypes.POINTER(wintypes.UINT),
+            ]
+            shcore.GetDpiForMonitor.restype = ctypes.c_long
+            dpi_x = wintypes.UINT(96)
+            dpi_y = wintypes.UINT(96)
+            if shcore.GetDpiForMonitor(hmon, 0, ctypes.byref(dpi_x), ctypes.byref(dpi_y)) == 0:
+                if dpi_x.value >= 72:
+                    return max(0.75, min(4.0, float(dpi_x.value) / 96.0))
+    except Exception:
+        pass
+    try:
+        dpi_sys = int(ctypes.windll.user32.GetDpiForSystem())
+        if dpi_sys >= 72:
+            return max(0.75, min(4.0, float(dpi_sys) / 96.0))
+    except Exception:
+        pass
+    return 1.0
+
+
+def get_dpi_scale_for_hwnd(hwnd: Optional[int]) -> float:
+    """Returns effective DPI scale factor for a Win32 HWND (supports 2K/4K/8K & mixed DPI)."""
+    if not hwnd or not hasattr(ctypes, "windll"):
+        return 1.0
+    try:
+        u32 = ctypes.windll.user32
+        u32.GetDpiForWindow.argtypes = [wintypes.HWND]
+        u32.GetDpiForWindow.restype = wintypes.UINT
+        dpi = int(u32.GetDpiForWindow(wintypes.HWND(hwnd)))
+        if dpi >= 72:
+            return max(0.75, min(4.0, float(dpi) / 96.0))
+    except Exception:
+        pass
+    rc = get_window_rect(hwnd)
+    if rc is not None:
+        return get_dpi_scale_at_point(rc[0] + rc[2] // 2, rc[1] + rc[3] // 2)
+    return 1.0
 
 
 def get_cursor_pos() -> Tuple[int, int]:
@@ -374,74 +548,103 @@ def get_cursor_pos() -> Tuple[int, int]:
 
 
 def _create_obsidian_menu_renderer(Drawing, Drawing2D, Forms, accent_rgb: Tuple[int, int, int] = (255, 146, 92)):
-    """Custom WinForms ContextMenuStrip renderer matching Obsidian Glass dark aesthetic."""
+    """Custom WinForms ContextMenuStrip renderer using public .NET events (pythonnet-safe)."""
     ar, ag, ab = (int(accent_rgb[0]), int(accent_rgb[1]), int(accent_rgb[2]))
+    bg_color = Drawing.Color.FromArgb(255, 20, 23, 38)
 
-    class _ObsidianRenderer(Forms.ToolStripProfessionalRenderer):
-        def OnRenderToolStripBackground(self, e):
-            b = Drawing.SolidBrush(Drawing.Color.FromArgb(255, 20, 23, 38))
-            try:
-                e.Graphics.FillRectangle(b, e.AffectedBounds)
-            finally:
-                b.Dispose()
+    renderer = Forms.ToolStripProfessionalRenderer()
+    renderer.RoundedEdges = False
 
-        def OnRenderImageMargin(self, e):
-            pass
+    def _on_bg(_s, e):
+        b = Drawing.SolidBrush(bg_color)
+        try:
+            e.Graphics.FillRectangle(b, e.AffectedBounds)
+        finally:
+            b.Dispose()
 
-        def OnRenderToolStripBorder(self, e):
-            p = Drawing.Pen(Drawing.Color.FromArgb(115, ar, ag, ab), 1.0)
-            try:
-                rc = e.AffectedBounds
-                e.Graphics.DrawRectangle(p, rc.X, rc.Y, rc.Width - 1, rc.Height - 1)
-            finally:
-                p.Dispose()
+    def _on_margin(_s, e):
+        b = Drawing.SolidBrush(bg_color)
+        try:
+            e.Graphics.FillRectangle(b, e.AffectedBounds)
+        finally:
+            b.Dispose()
 
-        def OnRenderMenuItemBackground(self, e):
-            if not e.Item.Selected:
-                return
-            g = e.Graphics
-            g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
-            rc = Drawing.Rectangle(6, 2, max(10, e.Item.Width - 12), max(10, e.Item.Height - 4))
-            path = Drawing2D.GraphicsPath()
-            r = 8
-            path.AddArc(rc.X, rc.Y, r, r, 180, 90)
-            path.AddArc(rc.Right - r, rc.Y, r, r, 270, 90)
-            path.AddArc(rc.Right - r, rc.Bottom - r, r, r, 0, 90)
-            path.AddArc(rc.X, rc.Bottom - r, r, r, 90, 90)
-            path.CloseFigure()
-            fill = Drawing.SolidBrush(Drawing.Color.FromArgb(52, ar, ag, ab))
-            border = Drawing.Pen(Drawing.Color.FromArgb(150, ar, ag, ab), 1.0)
-            try:
-                g.FillPath(fill, path)
-                g.DrawPath(border, path)
-            finally:
-                fill.Dispose()
-                border.Dispose()
-                path.Dispose()
+    def _on_border(_s, e):
+        rc = e.AffectedBounds
+        p_bg = Drawing.Pen(bg_color, 2.0)
+        p_ac = Drawing.Pen(Drawing.Color.FromArgb(125, ar, ag, ab), 1.0)
+        try:
+            e.Graphics.DrawRectangle(p_bg, rc.X, rc.Y, rc.Width - 1, rc.Height - 1)
+            e.Graphics.DrawRectangle(p_ac, rc.X, rc.Y, rc.Width - 1, rc.Height - 1)
+        finally:
+            p_bg.Dispose()
+            p_ac.Dispose()
 
-        def OnRenderItemCheck(self, e):
-            g = e.Graphics
-            g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
-            cx = e.ImageRectangle.X + e.ImageRectangle.Width // 2
-            cy = e.ImageRectangle.Y + e.ImageRectangle.Height // 2
-            glow = Drawing.SolidBrush(Drawing.Color.FromArgb(78, ar, ag, ab))
-            dot = Drawing.SolidBrush(Drawing.Color.FromArgb(255, ar, ag, ab))
-            try:
-                g.FillEllipse(glow, cx - 6, cy - 6, 12, 12)
-                g.FillEllipse(dot, cx - 3, cy - 3, 6, 6)
-            finally:
-                glow.Dispose()
-                dot.Dispose()
+    def _on_item_bg(_s, e):
+        g = e.Graphics
+        bg_b = Drawing.SolidBrush(bg_color)
+        try:
+            g.FillRectangle(bg_b, 0, 0, e.Item.Width, e.Item.Height)
+        finally:
+            bg_b.Dispose()
 
-        def OnRenderSeparator(self, e):
-            p = Drawing.Pen(Drawing.Color.FromArgb(38, 255, 255, 255), 1.0)
-            try:
-                y = e.Item.Height // 2
-                e.Graphics.DrawLine(p, 12, y, max(14, e.Item.Width - 12), y)
-            finally:
-                p.Dispose()
+        if not e.Item.Selected:
+            return
 
-    return _ObsidianRenderer()
+        g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+        rc = Drawing.Rectangle(6, 2, max(10, e.Item.Width - 12), max(10, e.Item.Height - 4))
+        path = Drawing2D.GraphicsPath()
+        r = 8
+        path.AddArc(rc.X, rc.Y, r, r, 180, 90)
+        path.AddArc(rc.Right - r, rc.Y, r, r, 270, 90)
+        path.AddArc(rc.Right - r, rc.Bottom - r, r, r, 0, 90)
+        path.AddArc(rc.X, rc.Bottom - r, r, r, 90, 90)
+        path.CloseFigure()
+        fill = Drawing.SolidBrush(Drawing.Color.FromArgb(52, ar, ag, ab))
+        border = Drawing.Pen(Drawing.Color.FromArgb(150, ar, ag, ab), 1.0)
+        try:
+            g.FillPath(fill, path)
+            g.DrawPath(border, path)
+        finally:
+            fill.Dispose()
+            border.Dispose()
+            path.Dispose()
+
+    def _on_check(_s, e):
+        # Xóa sạch ô tick xanh mặc định và vẽ lại nền/hover pill liền mạch trước khi chấm sáng
+        _on_item_bg(_s, e)
+        g = e.Graphics
+        g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+        cx = e.ImageRectangle.X + e.ImageRectangle.Width // 2
+        cy = e.ImageRectangle.Y + e.ImageRectangle.Height // 2
+        glow = Drawing.SolidBrush(Drawing.Color.FromArgb(78, ar, ag, ab))
+        dot = Drawing.SolidBrush(Drawing.Color.FromArgb(255, ar, ag, ab))
+        try:
+            g.FillEllipse(glow, cx - 6, cy - 6, 12, 12)
+            g.FillEllipse(dot, cx - 3, cy - 3, 6, 6)
+        finally:
+            glow.Dispose()
+            dot.Dispose()
+
+    def _on_sep(_s, e):
+        g = e.Graphics
+        bg_b = Drawing.SolidBrush(bg_color)
+        p = Drawing.Pen(Drawing.Color.FromArgb(38, 255, 255, 255), 1.0)
+        try:
+            g.FillRectangle(bg_b, 0, 0, e.Item.Width, e.Item.Height)
+            y = e.Item.Height // 2
+            g.DrawLine(p, 12, y, max(14, e.Item.Width - 12), y)
+        finally:
+            bg_b.Dispose()
+            p.Dispose()
+
+    renderer.RenderToolStripBackground += _on_bg
+    renderer.RenderImageMargin += _on_margin
+    renderer.RenderToolStripBorder += _on_border
+    renderer.RenderMenuItemBackground += _on_item_bg
+    renderer.RenderItemCheck += _on_check
+    renderer.RenderSeparator += _on_sep
+    return renderer
 
 
 class WinFormsTrayAndOverlayHost:
@@ -651,6 +854,7 @@ class WinFormsTrayAndOverlayHost:
                 tray.Icon = Drawing.SystemIcons.Application
 
             menu = Forms.ContextMenuStrip()
+            menu.BackColor = Drawing.Color.FromArgb(255, 20, 23, 38)
             menu.Renderer = _create_obsidian_menu_renderer(Drawing, Drawing2D, Forms, self._get_accent_rgb())
             menu.ShowImageMargin = True
             menu.Padding = Forms.Padding(2, 6, 2, 6)
@@ -687,7 +891,15 @@ class WinFormsTrayAndOverlayHost:
 
             menu.Opening += _on_tray_opening
             menu.Opened += lambda _s, _e: apply_windows11_rounded_corners(int(menu.Handle.ToInt64()))
-            tray.ContextMenuStrip = menu
+            if callable(self._cb.get("open_tray_menu")):
+                def _on_tray_mouse_up(_s, e):
+                    if e.Button == Forms.MouseButtons.Right:
+                        cx, cy = get_cursor_pos()
+                        self._fire("open_tray_menu", cx, cy)
+
+                tray.MouseUp += _on_tray_mouse_up
+            else:
+                tray.ContextMenuStrip = menu
             tray.DoubleClick += lambda _s, _e: self._fire("open_app")
             tray.Visible = True
             self._notify_icon = tray
@@ -788,44 +1000,59 @@ class WinFormsTrayAndOverlayHost:
                 import System.Drawing as Drawing
                 import System.Windows.Forms as Forms
 
-                sw, sh = get_primary_screen_wh()
+                vx, vy, vw, vh = get_virtual_screen_rect()
+                cur_cx, cur_cy = get_cursor_pos()
+                amx, amy, _, _ = get_monitor_rect_at_point(cur_cx, cur_cy, work_area=True)
+
                 overlay = Forms.Form()
                 overlay.FormBorderStyle = getattr(Forms.FormBorderStyle, "None")
                 overlay.TopMost = True
                 overlay.ShowInTaskbar = False
                 overlay.StartPosition = Forms.FormStartPosition.Manual
-                overlay.Location = Drawing.Point(0, 0)
-                overlay.Size = Drawing.Size(sw, sh)
+                overlay.Bounds = Drawing.Rectangle(vx, vy, vw, vh)
                 overlay.BackColor = Drawing.Color.FromArgb(15, 23, 42)
                 overlay.Opacity = 0.34
                 overlay.Cursor = Forms.Cursors.Cross
                 overlay.KeyPreview = True
 
-                sel = {"down": False, "x0": 0, "y0": 0, "x1": 0, "y1": 0}
+                sel = {
+                    "down": False,
+                    "x0": 0, "y0": 0, "x1": 0, "y1": 0,
+                    "sx0": 0, "sy0": 0, "sx1": 0, "sy1": 0,
+                }
 
                 def _on_down(_s, e):
                     if e.Button == Forms.MouseButtons.Left:
+                        sx, sy = get_cursor_pos()
                         sel["down"] = True
                         sel["x0"] = sel["x1"] = int(e.X)
                         sel["y0"] = sel["y1"] = int(e.Y)
+                        sel["sx0"] = sel["sx1"] = int(sx)
+                        sel["sy0"] = sel["sy1"] = int(sy)
                         overlay.Invalidate()
                     elif e.Button == Forms.MouseButtons.Right:
                         overlay.Close()
 
                 def _on_move(_s, e):
                     if sel["down"]:
+                        sx, sy = get_cursor_pos()
                         sel["x1"] = int(e.X)
                         sel["y1"] = int(e.Y)
+                        sel["sx1"] = int(sx)
+                        sel["sy1"] = int(sy)
                         overlay.Invalidate()
 
                 def _on_up(_s, e):
                     if not sel["down"]:
                         return
                     sel["down"] = False
-                    x0 = min(sel["x0"], sel["x1"])
-                    y0 = min(sel["y0"], sel["y1"])
-                    rw = abs(sel["x1"] - sel["x0"])
-                    rh = abs(sel["y1"] - sel["y0"])
+                    sx, sy = get_cursor_pos()
+                    sel["sx1"] = int(sx)
+                    sel["sy1"] = int(sy)
+                    x0 = min(sel["sx0"], sel["sx1"])
+                    y0 = min(sel["sy0"], sel["sy1"])
+                    rw = abs(sel["sx1"] - sel["sx0"])
+                    rh = abs(sel["sy1"] - sel["sy0"])
                     overlay.Close()
                     if rw >= 80 and rh >= 80:
                         self._fire("set_pet_region", (x0, y0, rw, rh))
@@ -852,11 +1079,12 @@ class WinFormsTrayAndOverlayHost:
                     font = Drawing.Font("Segoe UI", 14, Drawing.FontStyle.Bold)
                     txt_brush = Drawing.SolidBrush(Drawing.Color.White)
                     try:
+                        pt_local = overlay.PointToClient(Drawing.Point(amx + 40, amy + 32))
                         g.DrawString(
-                            "Giữ chuột trái kéo khoanh vùng bay cho Pet (ESC hoặc Chuột phải để hủy)",
+                            "Giữ chuột trái kéo khoanh vùng bay cho Pet trên bất kỳ màn hình nào (ESC hoặc Chuột phải để hủy)",
                             font,
                             txt_brush,
-                            Drawing.PointF(40, 32),
+                            Drawing.PointF(float(pt_local.X), float(pt_local.Y)),
                         )
                     finally:
                         font.Dispose()
@@ -868,6 +1096,8 @@ class WinFormsTrayAndOverlayHost:
                 overlay.KeyDown += _on_key
                 overlay.Paint += _on_paint
                 overlay.Show()
+                ov_hwnd = int(overlay.Handle.ToInt64())
+                move_window_pos(ov_hwnd, vx, vy, vw, vh, topmost=True)
                 overlay.Activate()
             except Exception:
                 pass

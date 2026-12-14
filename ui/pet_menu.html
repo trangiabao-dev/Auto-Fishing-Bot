@@ -88,6 +88,16 @@
   }
 
   /* Khung menu dùng đúng ngôn ngữ Obsidian Glass của #char-dd-menu */
+  .pm-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+  }
+  .pm-group.hidden {
+    display: none !important;
+  }
+
   .pet-menu-shell {
     position: relative;
     width: 100%;
@@ -95,8 +105,9 @@
     padding: 6px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: center;
     gap: 2px;
+    overflow-y: auto;
     background:
       radial-gradient(160px circle at 15% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%),
       color-mix(in srgb, var(--surface-strong) 94%, #080d1a);
@@ -270,49 +281,70 @@
 </head>
 <body>
 <div id="pet-menu-root" class="pet-menu-shell" role="menu">
-  <!-- Nhóm 1: Chế độ di chuyển -->
-  <button class="pm-item" type="button" data-action="set_mode" data-value="free">
-    <span class="pm-label">Bay tự do toàn màn hình</span>
-    <span class="pm-check">✦</span>
-  </button>
-  <button class="pm-item" type="button" data-action="set_mode" data-value="follow">
-    <span class="pm-label">Đuổi theo chuột (Chơi đùa)</span>
-    <span class="pm-check">✦</span>
-  </button>
-  <button class="pm-item" type="button" data-action="set_mode" data-value="region">
-    <span class="pm-label">Khoanh vùng bay (Kéo chuột)</span>
-    <span class="pm-check">✦</span>
-  </button>
-  <button class="pm-item" type="button" data-action="set_mode" data-value="idle">
-    <span class="pm-label">Đứng yên (Kéo · chọc ghẹo)</span>
-    <span class="pm-check">✦</span>
-  </button>
+  <!-- ===== MENU CHUỘT PHẢI TRÊN PET ===== -->
+  <div id="menu-group-pet" class="pm-group">
+    <button class="pm-item" type="button" data-action="set_mode" data-value="free">
+      <span class="pm-label">Bay tự do toàn màn hình</span>
+      <span class="pm-check">✦</span>
+    </button>
+    <button class="pm-item" type="button" data-action="set_mode" data-value="follow">
+      <span class="pm-label">Đuổi theo chuột (Chơi đùa)</span>
+      <span class="pm-check">✦</span>
+    </button>
+    <button class="pm-item" type="button" data-action="set_mode" data-value="region">
+      <span class="pm-label">Khoanh vùng bay (Kéo chuột)</span>
+      <span class="pm-check">✦</span>
+    </button>
+    <button class="pm-item" type="button" data-action="set_mode" data-value="idle">
+      <span class="pm-label">Đứng yên (Kéo · chọc ghẹo)</span>
+      <span class="pm-check">✦</span>
+    </button>
 
-  <div class="pm-divider"></div>
+    <div class="pm-divider"></div>
 
-  <!-- Nhóm 2: Hành động tương tác -->
-  <button class="pm-item" type="button" data-action="pet_action" data-value="elemental_cast">
-    <span class="pm-label"><span class="pm-ico">✨</span>Tung chiêu nguyên tố</span>
-  </button>
-  <button class="pm-item" type="button" data-action="pet_action" data-value="celebrate">
-    <span class="pm-label"><span class="pm-ico">🎵</span>Ăn mừng / Xoay vòng</span>
-  </button>
-  <button class="pm-item" type="button" data-action="pet_action" data-value="sneeze">
-    <span class="pm-label"><span class="pm-ico">💫</span>Hắt xì vui nhộn</span>
-  </button>
+    <button class="pm-item" type="button" data-action="pet_action" data-value="elemental_cast">
+      <span class="pm-label"><span class="pm-ico">✨</span>Tung chiêu nguyên tố</span>
+    </button>
+    <button class="pm-item" type="button" data-action="pet_action" data-value="celebrate">
+      <span class="pm-label"><span class="pm-ico">🎵</span>Ăn mừng / Xoay vòng</span>
+    </button>
+    <button class="pm-item" type="button" data-action="pet_action" data-value="sneeze">
+      <span class="pm-label"><span class="pm-ico">💫</span>Hắt xì vui nhộn</span>
+    </button>
 
-  <div class="pm-divider"></div>
+    <div class="pm-divider"></div>
 
-  <!-- Nhóm 3: Điều khiển hệ thống -->
-  <button class="pm-item" type="button" data-action="open_app" data-value="">
-    <span class="pm-label">Mở bảng điều khiển</span>
-  </button>
-  <button class="pm-item" type="button" data-action="disable_pet" data-value="">
-    <span class="pm-label">Thu pet về trong app</span>
-  </button>
-  <button class="pm-item is-danger" type="button" data-action="exit_app" data-value="">
-    <span class="pm-label">Thoát hoàn toàn</span>
-  </button>
+    <button class="pm-item" type="button" data-action="open_app" data-value="">
+      <span class="pm-label">Mở bảng điều khiển</span>
+    </button>
+    <button class="pm-item" type="button" data-action="disable_pet" data-value="">
+      <span class="pm-label">Thu pet về trong app</span>
+    </button>
+    <button class="pm-item is-danger" type="button" data-action="exit_app" data-value="">
+      <span class="pm-label">Thoát hoàn toàn</span>
+    </button>
+  </div>
+
+  <!-- ===== MENU CHUỘT PHẢI KHAY HỆ THỐNG (SYSTEM TRAY) ===== -->
+  <div id="menu-group-tray" class="pm-group hidden">
+    <button class="pm-item" type="button" data-action="open_app" data-value="">
+      <span class="pm-label">Mở Auto Fishing Pro</span>
+    </button>
+    <button class="pm-item" type="button" data-action="toggle_pet" data-value="">
+      <span class="pm-label">Bật / Tắt Pet ngoài màn hình</span>
+      <span class="pm-check">✦</span>
+    </button>
+    <button class="pm-item" type="button" data-action="toggle_startup" data-value="">
+      <span class="pm-label">Tự khởi động cùng Windows</span>
+      <span class="pm-check">✦</span>
+    </button>
+
+    <div class="pm-divider"></div>
+
+    <button class="pm-item is-danger" type="button" data-action="exit_app" data-value="">
+      <span class="pm-label">Thoát hoàn toàn</span>
+    </button>
+  </div>
 </div>
 
 <script>
@@ -320,6 +352,8 @@
   var VARIANT_MAP_KEY = "af_ui_theme_variants_v26";
   var rootEl = document.documentElement;
   var menuRoot = document.getElementById("pet-menu-root");
+  var groupPet = document.getElementById("menu-group-pet");
+  var groupTray = document.getElementById("menu-group-tray");
   var items = Array.prototype.slice.call(document.querySelectorAll(".pm-item"));
   var locked = false;
 
@@ -340,6 +374,10 @@
   window.updatePetMenuState = function (st) {
     if (!st) return;
     locked = false;
+    var variant = st.variant === "tray" ? "tray" : "pet";
+    if (groupPet) groupPet.classList.toggle("hidden", variant !== "pet");
+    if (groupTray) groupTray.classList.toggle("hidden", variant !== "tray");
+
     var theme = st.theme || "firefly";
     rootEl.setAttribute("data-theme", theme);
     applyThemeVariant(theme);
@@ -349,10 +387,21 @@
     }
 
     var mode = st.mode || "free";
+    var petOn = !!st.pet_enabled;
+    var startupOn = !!st.startup_enabled;
+
     for (var i = 0; i < items.length; i++) {
       var btn = items[i];
-      var isModeBtn = btn.getAttribute("data-action") === "set_mode";
-      btn.classList.toggle("is-selected", isModeBtn && btn.getAttribute("data-value") === mode);
+      var act = btn.getAttribute("data-action");
+      var sel = false;
+      if (act === "set_mode") {
+        sel = btn.getAttribute("data-value") === mode;
+      } else if (act === "toggle_pet") {
+        sel = petOn;
+      } else if (act === "toggle_startup") {
+        sel = startupOn;
+      }
+      btn.classList.toggle("is-selected", sel);
     }
 
     /* Chạy lại hiệu ứng mở mượt mỗi lần bật menu */

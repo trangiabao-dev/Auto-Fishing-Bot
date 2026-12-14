@@ -176,23 +176,111 @@ def _overlaps_any(box: Rect, avoid_rects: Sequence[Rect]) -> Optional[Rect]:
     return None
 
 
+def _point_in_any_monitor(px: float, py: float, monitors: Sequence[Rect]) -> bool:
+    for m in monitors:
+        if m.x <= px <= m.right and m.y <= py <= m.bottom:
+            return True
+    return False
+
+
+def _nearest_monitor(x: float, y: float, monitors: Sequence[Rect]) -> Rect:
+    best = monitors[0]
+    best_d2 = float("inf")
+    for m in monitors:
+        cx = _clamp(x, float(m.x), float(m.right))
+        cy = _clamp(y, float(m.y), float(m.bottom))
+        d2 = (x - cx) ** 2 + (y - cy) ** 2
+        if d2 == 0.0:
+            return m
+        if d2 < best_d2:
+            best_d2 = d2
+            best = m
+    return best
+
+
+def _monitor_travel_limits(
+    x: float,
+    y: float,
+    half: float,
+    monitors: Sequence[Rect],
+) -> Tuple[float, float, float, float]:
+    """
+    Computes (min_x, max_x, min_y, max_y) around the monitor containing (x, y).
+    Shared borders connected to another monitor stay open so the pet crosses seamlessly;
+    outer borders and L-shaped dead voids act as solid walls inset by `half`.
+    """
+    m = _nearest_monitor(x, y, monitors)
+    probe = max(6.0, half * 0.25)
+
+    left_open = _point_in_any_monitor(m.x - probe, y, monitors)
+    right_open = _point_in_any_monitor(m.right + probe, y, monitors)
+    top_open = _point_in_any_monitor(x, m.y - probe, monitors)
+    bot_open = _point_in_any_monitor(x, m.bottom + probe, monitors)
+
+    min_x = (m.x - half) if left_open else (m.x + half)
+    max_x = (m.right + half) if right_open else (m.right - half)
+    min_y = (m.y - half) if top_open else (m.y + half)
+    max_y = (m.bottom + half) if bot_open else (m.bottom - half)
+
+    if min_x > max_x:
+        mid_x = m.x + m.w * 0.5
+        min_x = max_x = mid_x
+    if min_y > max_y:
+        mid_y = m.y + m.h * 0.5
+        min_y = max_y = mid_y
+    return (min_x, max_x, min_y, max_y)
+
+
+def _clamp_to_monitors(
+    x: float,
+    y: float,
+    half: float,
+    monitors: Sequence[Rect],
+    fallback_bounds: Rect,
+) -> Tuple[float, float]:
+    if not monitors:
+        min_x = fallback_bounds.x + half
+        max_x = max(min_x, fallback_bounds.right - half)
+        min_y = fallback_bounds.y + half
+        max_y = max(min_y, fallback_bounds.bottom - half)
+        return (_clamp(x, min_x, max_x), _clamp(y, min_y, max_y))
+    lo_x, hi_x, lo_y, hi_y = _monitor_travel_limits(x, y, half, monitors)
+    return (_clamp(x, lo_x, hi_x), _clamp(y, lo_y, hi_y))
+
+
 def _pick_safe_target(
     bounds: Rect,
     pet_size: int,
     avoid_rects: Sequence[Rect],
     cur_x: float,
     cur_y: float,
+    monitor_rects: Sequence[Rect] = (),
+    dpi_scale: float = 1.0,
 ) -> Tuple[float, float]:
-    half = max(20.0, pet_size * 0.5)
-    min_x = bounds.x + half
-    max_x = max(min_x, bounds.right - half)
-    min_y = bounds.y + half
-    max_y = max(min_y, bounds.bottom - half)
+    dpi = max(0.75, float(dpi_scale))
+    half = max(20.0 * dpi, pet_size * 0.5)
 
+    chosen_bounds = bounds
+    if len(monitor_rects) > 1:
+        cur_mon = _nearest_monitor(cur_x, cur_y, monitor_rects)
+        if random.random() < 0.62:
+            chosen_bounds = cur_mon
+        else:
+            others = [m for m in monitor_rects if m != cur_mon]
+            chosen_bounds = random.choice(others) if others else cur_mon
+    elif len(monitor_rects) == 1:
+        chosen_bounds = monitor_rects[0]
+
+    min_x = chosen_bounds.x + half
+    max_x = max(min_x, chosen_bounds.right - half)
+    min_y = chosen_bounds.y + half
+    max_y = max(min_y, chosen_bounds.bottom - half)
+
+    min_hop = 90.0 * dpi
     for _ in range(18):
         cx = random.uniform(min_x, max_x)
         cy = random.uniform(min_y, max_y)
-        if math.hypot(cx - cur_x, cy - cur_y) < 90.0 and (max_x - min_x) > 220.0:
+        if math.hypot(cx - cur_x, cy - cur_y) < min_hop and (max_x - min_x) > 220.0 * dpi:
             continue
         if _overlaps_any(_pet_box(cx, cy, pet_size), avoid_rects) is None:
             return (cx, cy)
@@ -249,16 +337,17 @@ def step_pet_physics(
     perch_rect: Optional[Rect] = None,
     bot_active: bool = False,
     app_rect: Optional[Rect] = None,
+    monitor_rects: Sequence[Rect] = (),
+    dpi_scale: float = 1.0,
 ) -> PetPhysicsState:
-    """Advances Desktop Pet position by `dt` seconds with spring steering, bounce, follow & avoid."""
+    """Advances Desktop Pet position by `dt` seconds with multi-monitor & DPI-independent spring steering."""
     dt = max(0.001, min(0.08, float(dt)))
-    bounds = state.flight_region if (state.mode == "region" and state.flight_region is not None) else screen_rect
-    half = max(16.0, pet_size * 0.5)
-    min_x = bounds.x + half
-    max_x = max(min_x, bounds.right - half)
-    min_y = bounds.y + half
-    max_y = max(min_y, bounds.bottom - half)
+    dpi = max(0.75, min(4.0, float(dpi_scale)))
+    use_region = (state.mode == "region" and state.flight_region is not None)
+    bounds = state.flight_region if use_region else screen_rect
+    active_monitors: Sequence[Rect] = () if use_region else monitor_rects
 
+    half = max(16.0 * dpi, pet_size * 0.5)
     s_min_x = screen_rect.x + half
     s_max_x = max(s_min_x, screen_rect.right - half)
     s_min_y = screen_rect.y + half
@@ -295,15 +384,15 @@ def step_pet_physics(
             hover_timer=0.0,
         )
 
-    # 0.5. Pha bay mượt từ ngoài màn hình quay về trong app
+    # 0.5. Pha bay mượt từ bất kỳ màn hình nào quay về trong app
     if state.phase == "returning":
         x_cur = _clamp(state.x, s_min_x, s_max_x)
         y_cur = _clamp(state.y, s_min_y, s_max_y)
         inside_safe = False
-        if app_rect is not None and app_rect.w >= 120 and app_rect.h >= 100:
-            pad_x = min(68.0, app_rect.w * 0.24)
-            pad_top = min(96.0, app_rect.h * 0.26)
-            pad_bot = min(64.0, app_rect.h * 0.24)
+        if app_rect is not None and app_rect.w >= int(120 * dpi) and app_rect.h >= int(100 * dpi):
+            pad_x = min(68.0 * dpi, app_rect.w * 0.24)
+            pad_top = min(96.0 * dpi, app_rect.h * 0.26)
+            pad_bot = min(64.0 * dpi, app_rect.h * 0.24)
             cx_app = app_rect.x + app_rect.w * 0.5
             cy_app = app_rect.y + app_rect.h * 0.52
             near_x = _clamp(x_cur, app_rect.x + pad_x, app_rect.right - pad_x)
@@ -318,7 +407,7 @@ def step_pet_physics(
             tx, ty = state.tx, state.ty
 
         dist_r = math.hypot(tx - x_cur, ty - y_cur)
-        if inside_safe or dist_r < 12.0:
+        if inside_safe or dist_r < 12.0 * dpi:
             return replace(
                 state,
                 x=x_cur,
@@ -335,7 +424,7 @@ def step_pet_physics(
             )
 
         ux, uy = (tx - x_cur) / dist_r, (ty - y_cur) / dist_r
-        desired_spd = min(560.0, max(165.0, dist_r * 3.2))
+        desired_spd = min(680.0 * dpi, max(165.0 * dpi, dist_r * 3.2))
         des_vx = ux * desired_spd
         des_vy = uy * desired_spd
         smooth = 1.0 - math.exp(-8.5 * dt)
@@ -343,7 +432,7 @@ def step_pet_physics(
         nvy = state.vy + (des_vy - state.vy) * smooth
         nx = _clamp(x_cur + nvx * dt, s_min_x, s_max_x)
         ny = _clamp(y_cur + nvy * dt, s_min_y, s_max_y)
-        new_yaw = 1 if (tx - x_cur) > 8.0 else (-1 if (tx - x_cur) < -8.0 else state.yaw)
+        new_yaw = 1 if (tx - x_cur) > 8.0 * dpi else (-1 if (tx - x_cur) < -8.0 * dpi else state.yaw)
         return replace(
             state,
             x=nx,
@@ -371,15 +460,16 @@ def step_pet_physics(
             _, out_d, _, _ = eval_app_edge_relation(
                 x_cur, y_cur, (app_rect.x, app_rect.y, app_rect.w, app_rect.h)
             )
-            cleared_app = out_d >= 125.0
+            cleared_app = out_d >= 125.0 * dpi
 
-        if dist_e < 26.0 or cleared_app:
+        if dist_e < 26.0 * dpi or cleared_app:
             spd_now = math.hypot(state.vx, state.vy)
-            if spd_now > 20.0:
-                nx_t = _clamp(x_cur + (state.vx / spd_now) * 180.0, min_x, max_x)
-                ny_t = _clamp(y_cur + (state.vy / spd_now) * 140.0, min_y, max_y)
+            if spd_now > 20.0 * dpi:
+                raw_tx = x_cur + (state.vx / spd_now) * 180.0 * dpi
+                raw_ty = y_cur + (state.vy / spd_now) * 140.0 * dpi
             else:
-                nx_t, ny_t = _clamp(tx, min_x, max_x), _clamp(ty, min_y, max_y)
+                raw_tx, raw_ty = tx, ty
+            nx_t, ny_t = _clamp_to_monitors(raw_tx, raw_ty, half, active_monitors, bounds)
             return replace(
                 state,
                 x=x_cur,
@@ -394,7 +484,7 @@ def step_pet_physics(
             )
 
         ux, uy = (tx - x_cur) / dist_e, (ty - y_cur) / dist_e
-        desired_spd = min(300.0, max(135.0, dist_e * 1.9))
+        desired_spd = min(300.0 * dpi, max(135.0 * dpi, dist_e * 1.9))
         des_vx = ux * desired_spd
         des_vy = uy * desired_spd
         smooth = 1.0 - math.exp(-5.4 * dt)
@@ -402,7 +492,7 @@ def step_pet_physics(
         nvy = state.vy + (des_vy - state.vy) * smooth
         nx = _clamp(x_cur + nvx * dt, s_min_x, s_max_x)
         ny = _clamp(y_cur + nvy * dt, s_min_y, s_max_y)
-        new_yaw = 1 if nvx > 24.0 else (-1 if nvx < -24.0 else state.yaw)
+        new_yaw = 1 if nvx > 24.0 * dpi else (-1 if nvx < -24.0 * dpi else state.yaw)
         return replace(
             state,
             x=nx,
@@ -417,17 +507,30 @@ def step_pet_physics(
             hover_timer=0.0,
         )
 
-    x = _clamp(state.x, min_x, max_x)
-    y = _clamp(state.y, min_y, max_y)
+    # Kẹp tọa độ hiện tại vào vùng hợp lệ (đa màn hình thật hoặc khung region)
+    x, y = _clamp_to_monitors(state.x, state.y, half, active_monitors, bounds)
+    if active_monitors:
+        min_x, max_x, min_y, max_y = _monitor_travel_limits(x, y, half, active_monitors)
+    else:
+        min_x = bounds.x + half
+        max_x = max(min_x, bounds.right - half)
+        min_y = bounds.y + half
+        max_y = max(min_y, bounds.bottom - half)
+
     box = _pet_box(x, y, pet_size)
     hit_avoid = _overlaps_any(box, avoid_rects)
 
     # 1. Ưu tiên tuyệt đối: thoát nhanh khỏi vùng né HUD / Head ROI
     if hit_avoid is not None:
         dx, dy = _nearest_escape_delta(box, hit_avoid, bounds, pet_size)
-        escape_speed = 920.0
-        nx = _clamp(x + dx * escape_speed * dt, min_x, max_x)
-        ny = _clamp(y + dy * escape_speed * dt, min_y, max_y)
+        escape_speed = 920.0 * dpi
+        nx, ny = _clamp_to_monitors(
+            x + dx * escape_speed * dt,
+            y + dy * escape_speed * dt,
+            half,
+            active_monitors,
+            bounds,
+        )
         new_yaw = 1 if dx > 0.05 else (-1 if dx < -0.05 else state.yaw)
         return replace(
             state,
@@ -443,9 +546,9 @@ def step_pet_physics(
             hover_timer=0.0,
         )
 
-    # 2. Quán tính Quăng & Bật nảy khi người dùng kéo nhanh rồi thả tay
+    # 2. Quán tính Quăng & Bật nảy (xuyên ranh giới giữa các màn hình, bật nảy ở mép ngoài cùng)
     speed_now = math.hypot(state.vx, state.vy)
-    if speed_now > 240.0 or (state.mode == "idle" and speed_now > 24.0):
+    if speed_now > 240.0 * dpi or (state.mode == "idle" and speed_now > 24.0 * dpi):
         drag = math.exp(-2.8 * dt)
         nvx = state.vx * drag
         nvy = state.vy * drag
@@ -471,7 +574,7 @@ def step_pet_physics(
             nvy = -abs(nvy) * 0.68
             bounced = True
 
-        new_yaw = 1 if nvx > 18.0 else (-1 if nvx < -18.0 else state.yaw)
+        new_yaw = 1 if nvx > 18.0 * dpi else (-1 if nvx < -18.0 * dpi else state.yaw)
         return replace(
             state,
             x=nx,
@@ -500,30 +603,47 @@ def step_pet_physics(
             perching=False,
         )
 
-    # 4. Chế độ Đuổi theo chuột (tự nhường về bay an toàn khi bot đang chạy)
+    # 4. Chế độ Đuổi theo chuột (phanh êm đứng chờ khi chuột tiến lại gần để dễ vuốt / chuột phải)
     if state.mode == "follow" and not bot_active and not avoid_rects and cursor_pos is not None:
         cx, cy = float(cursor_pos[0]), float(cursor_pos[1])
-        standoff = max(68.0, half * 0.92)
+        standoff = max(72.0 * dpi, half * 0.95)
         dx_c = x - cx
         dy_c = y - cy
         d_c = math.hypot(dx_c, dy_c)
-        if d_c < 1e-3:
-            target_x = _clamp(cx + standoff, min_x, max_x)
-            target_y = _clamp(cy - standoff * 0.45, min_y, max_y)
-        else:
-            target_x = _clamp(cx + (dx_c / d_c) * standoff, min_x, max_x)
-            target_y = _clamp(cy + (dy_c / d_c) * standoff, min_y, max_y)
+
+        if d_c <= standoff + 16.0 * dpi:
+            damp = math.exp(-9.0 * dt)
+            nvx = state.vx * damp
+            nvy = state.vy * damp
+            nx, ny = _clamp_to_monitors(x + nvx * dt, y + nvy * dt, half, active_monitors, bounds)
+            look_yaw = 1 if (cx - nx) > 10.0 * dpi else (-1 if (cx - nx) < -10.0 * dpi else state.yaw)
+            return replace(
+                state,
+                x=nx,
+                y=ny,
+                tx=nx,
+                ty=ny,
+                vx=nvx,
+                vy=nvy,
+                yaw=look_yaw,
+                is_escaping=False,
+                perching=False,
+                hover_timer=0.0,
+            )
+
+        raw_tx = cx + (dx_c / d_c) * standoff
+        raw_ty = cy + (dy_c / d_c) * standoff
+        target_x, target_y = _clamp_to_monitors(raw_tx, raw_ty, half, active_monitors, bounds)
 
         dist_t = math.hypot(target_x - x, target_y - y)
-        desired_spd = min(290.0, dist_t * 2.4)
-        des_vx = ((target_x - x) / dist_t * desired_spd) if dist_t > 4.0 else 0.0
-        des_vy = ((target_y - y) / dist_t * desired_spd) if dist_t > 4.0 else 0.0
+        desired_spd = min(340.0 * dpi, dist_t * 2.4)
+        des_vx = ((target_x - x) / dist_t * desired_spd) if dist_t > 4.0 * dpi else 0.0
+        des_vy = ((target_y - y) / dist_t * desired_spd) if dist_t > 4.0 * dpi else 0.0
         smooth = 1.0 - math.exp(-6.2 * dt)
         nvx = state.vx + (des_vx - state.vx) * smooth
         nvy = state.vy + (des_vy - state.vy) * smooth
-        nx = _clamp(x + nvx * dt, min_x, max_x)
-        ny = _clamp(y + nvy * dt, min_y, max_y)
-        look_yaw = 1 if (cx - nx) > 10.0 else (-1 if (cx - nx) < -10.0 else state.yaw)
+        nx, ny = _clamp_to_monitors(x + nvx * dt, y + nvy * dt, half, active_monitors, bounds)
+        look_yaw = 1 if (cx - nx) > 10.0 * dpi else (-1 if (cx - nx) < -10.0 * dpi else state.yaw)
         return replace(
             state,
             x=nx,
@@ -538,16 +658,16 @@ def step_pet_physics(
             hover_timer=0.0,
         )
 
-    # 5. Đang đậu nghỉ trên mép cửa sổ (chỉ khi bot rảnh)
+    # 5. Đang đậu nghỉ trên mép cửa sổ (hỗ trợ cửa sổ ở bất kỳ màn hình nào)
     if state.perching:
         if bot_active or avoid_rects or state.mode != "free" or perch_rect is None:
-            tx, ty = _pick_safe_target(bounds, pet_size, avoid_rects, x, y)
+            tx, ty = _pick_safe_target(bounds, pet_size, avoid_rects, x, y, active_monitors, dpi)
             return replace(state, x=x, y=y, tx=tx, ty=ty, perching=False, perch_timer=0.0, fsm_timer=3.2)
         rem = state.perch_timer - dt
         perch_y = _clamp(perch_rect.y - half * 0.42, min_y, max_y)
         perch_x = _clamp(x, max(min_x, perch_rect.x + half), min(max_x, perch_rect.right - half))
-        if rem <= 0.0 or abs(y - perch_y) > 48.0:
-            tx, ty = _pick_safe_target(bounds, pet_size, avoid_rects, x, y)
+        if rem <= 0.0 or abs(y - perch_y) > 48.0 * dpi:
+            tx, ty = _pick_safe_target(bounds, pet_size, avoid_rects, x, y, active_monitors, dpi)
             return replace(
                 state,
                 x=x,
@@ -555,7 +675,7 @@ def step_pet_physics(
                 tx=tx,
                 ty=ty,
                 vx=0.0,
-                vy=-28.0,
+                vy=-28.0 * dpi,
                 perching=False,
                 perch_timer=0.0,
                 fsm_timer=random.uniform(3.2, 5.2),
@@ -572,32 +692,30 @@ def step_pet_physics(
             is_escaping=False,
         )
 
-    # 6. Lơ lửng nghỉ nhẹ giữa 2 chặng bay (giống mascot_engine.js trong app)
+    # 6. Lơ lửng nghỉ nhẹ giữa 2 chặng bay
     if state.hover_timer > 0.0:
         rem_h = state.hover_timer - dt
         damp = math.exp(-4.5 * dt)
         nvx = state.vx * damp
         nvy = state.vy * damp
-        nx = _clamp(x + nvx * dt, min_x, max_x)
-        ny = _clamp(y + nvy * dt, min_y, max_y)
+        nx, ny = _clamp_to_monitors(x + nvx * dt, y + nvy * dt, half, active_monitors, bounds)
         if rem_h <= 0.0:
-            # 22% cơ hội chọn đậu lên mép trên cửa sổ đang mở nếu bot đang rảnh
             if (
                 state.mode == "free"
                 and not bot_active
                 and not avoid_rects
                 and perch_rect is not None
-                and perch_rect.w >= pet_size + 60
-                and perch_rect.y >= bounds.y + half + 16
+                and perch_rect.w >= pet_size + 60.0 * dpi
                 and random.random() < 0.22
             ):
                 px_t = random.uniform(perch_rect.x + half, perch_rect.right - half)
-                py_t = _clamp(perch_rect.y - half * 0.42, min_y, max_y)
+                py_t = perch_rect.y - half * 0.42
+                px_t, py_t = _clamp_to_monitors(px_t, py_t, half, active_monitors, bounds)
                 return replace(
                     state,
                     x=nx,
                     y=ny,
-                    tx=_clamp(px_t, min_x, max_x),
+                    tx=px_t,
                     ty=py_t,
                     vx=nvx,
                     vy=nvy,
@@ -606,7 +724,7 @@ def step_pet_physics(
                     arc_sign=random.choice((-1.0, 1.0)),
                     perch_timer=random.uniform(7.5, 11.5),
                 )
-            tx, ty = _pick_safe_target(bounds, pet_size, avoid_rects, nx, ny)
+            tx, ty = _pick_safe_target(bounds, pet_size, avoid_rects, nx, ny, active_monitors, dpi)
             return replace(
                 state,
                 x=nx,
@@ -622,13 +740,12 @@ def step_pet_physics(
             )
         return replace(state, x=nx, y=ny, vx=nvx, vy=nvy, hover_timer=rem_h, is_escaping=False)
 
-    # 7. Bay vòng cung mượt có quán tính (Spring Steering)
-    tx = _clamp(state.tx, min_x, max_x)
-    ty = _clamp(state.ty, min_y, max_y)
+    # 7. Bay vòng cung mượt có quán tính xuyên đa màn hình (Spring Steering)
+    tx, ty = _clamp_to_monitors(state.tx, state.ty, half, active_monitors, bounds)
     fsm_timer = state.fsm_timer - dt
     dist_t = math.hypot(tx - x, ty - y)
 
-    if dist_t < 20.0:
+    if dist_t < 20.0 * dpi:
         if state.perch_timer > 0.0 and not bot_active and not avoid_rects and perch_rect is not None:
             return replace(
                 state,
@@ -651,7 +768,7 @@ def step_pet_physics(
         )
 
     if fsm_timer <= 0.0 or _overlaps_any(_pet_box(tx, ty, pet_size), avoid_rects) is not None:
-        tx, ty = _pick_safe_target(bounds, pet_size, avoid_rects, x, y)
+        tx, ty = _pick_safe_target(bounds, pet_size, avoid_rects, x, y, active_monitors, dpi)
         fsm_timer = random.uniform(3.2, 5.4)
         dist_t = math.hypot(tx - x, ty - y)
 
@@ -659,9 +776,9 @@ def step_pet_physics(
         return replace(state, x=x, y=y, tx=tx, ty=ty, vx=0.0, vy=0.0, fsm_timer=fsm_timer, is_escaping=False)
 
     ux, uy = (tx - x) / dist_t, (ty - y) / dist_t
-    max_cruise = 132.0
+    max_cruise = 132.0 * dpi
     desired_spd = min(max_cruise, dist_t * 1.35)
-    arc = min(0.30, dist_t / 420.0) * state.arc_sign
+    arc = min(0.30, dist_t / (420.0 * dpi)) * state.arc_sign
     des_vx = (ux - uy * arc) * desired_spd
     des_vy = (uy + ux * arc) * desired_spd
 
@@ -669,12 +786,11 @@ def step_pet_physics(
     nvx = state.vx + (des_vx - state.vx) * smooth
     nvy = state.vy + (des_vy - state.vy) * smooth
 
-    cand_x = _clamp(x + nvx * dt, min_x, max_x)
-    cand_y = _clamp(y + nvy * dt, min_y, max_y)
+    cand_x, cand_y = _clamp_to_monitors(x + nvx * dt, y + nvy * dt, half, active_monitors, bounds)
 
     # Kiểm tra trước để không bao giờ bước chân vào vùng né của bot
     if _overlaps_any(_pet_box(cand_x, cand_y, pet_size), avoid_rects) is not None:
-        tx, ty = _pick_safe_target(bounds, pet_size, avoid_rects, x, y)
+        tx, ty = _pick_safe_target(bounds, pet_size, avoid_rects, x, y, active_monitors, dpi)
         return replace(
             state,
             x=x,
@@ -689,7 +805,7 @@ def step_pet_physics(
             perch_timer=0.0,
         )
 
-    new_yaw = 1 if nvx > 14.0 else (-1 if nvx < -14.0 else state.yaw)
+    new_yaw = 1 if nvx > 14.0 * dpi else (-1 if nvx < -14.0 * dpi else state.yaw)
     return replace(
         state,
         x=cand_x,

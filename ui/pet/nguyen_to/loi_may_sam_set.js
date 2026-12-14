@@ -16,6 +16,39 @@
     spark: ["#fff49e", "#c9a6ff", "#8ceeff"]
   });
 
+  /* Vẽ cầu plasma + vòng năng lượng ăn theo màu chủ đề (pal) */
+  function drawThemedPlasmaOrb(ctx, x, y, r, pal, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+
+    /* Quầng sáng ngoài */
+    P.drawAura(ctx, 0, 0, r * 2.3, pal.glow);
+
+    /* Lõi cầu plasma chuyển sắc theo pal */
+    var og = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.12, 0, 0, r);
+    og.addColorStop(0.0, "#ffffff");
+    og.addColorStop(0.38, pal.core);
+    og.addColorStop(0.75, pal.mid);
+    og.addColorStop(1.0, pal.deep);
+    ctx.fillStyle = og;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    /* Vòng năng lượng nghiêng bao quanh cầu */
+    var ringCol = (pal.spark && pal.spark[2]) || pal.accent || pal.mid;
+    ctx.rotate(-0.42);
+    ctx.strokeStyle = ringCol;
+    ctx.lineWidth = 1.15;
+    ctx.globalAlpha = alpha * 0.88;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.48, r * 0.56, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   Reg.register({
     id: "electro_cloud",
     name: "Tiểu Mây Sấm Sét",
@@ -65,8 +98,8 @@
         ctx.restore();
       }
 
-      if (o0.z < 0 && !isSleep) P.drawPlasmaOrb(ctx, o0.x, o0.y, 4.4, op * 0.82);
-      if (o1.z < 0 && !isSleep) P.drawPlasmaOrb(ctx, o1.x, o1.y, 4.4, op * 0.82);
+      if (o0.z < 0 && !isSleep) drawThemedPlasmaOrb(ctx, o0.x, o0.y, 4.4, pal, op * 0.82);
+      if (o1.z < 0 && !isSleep) drawThemedPlasmaOrb(ctx, o1.x, o1.y, 4.4, pal, op * 0.82);
 
       /* Sừng tia sét đôi bo mềm */
       ctx.save();
@@ -123,13 +156,14 @@
       }
       ctx.fill();
 
-      var underG = ctx.createLinearGradient(0, 6, 0, 19);
-      underG.addColorStop(0, "rgba(122, 88, 230, 0)");
-      underG.addColorStop(1, "rgba(122, 88, 230, 0.34)");
-      ctx.fillStyle = underG;
+      /* Bóng đáy thân mây ăn theo màu chủ đề thay vì tím cố định */
+      ctx.save();
+      ctx.globalAlpha = op * 0.24;
+      ctx.fillStyle = pal.deep;
       ctx.beginPath();
       ctx.ellipse(0, 12.5, 16.5, 6.2, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
       ctx.restore();
 
       P.drawFace25D(ctx, py * 4.8, isSleep ? 1.5 : 0.2, 5.4, 3.0, pal, expr, py, false, op);
@@ -169,8 +203,8 @@
             Math.atan2(frontOrb.y, frontOrb.x)
           );
         }
-        if (o0.z >= 0) P.drawPlasmaOrb(ctx, o0.x, o0.y, 5.2, op);
-        if (o1.z >= 0) P.drawPlasmaOrb(ctx, o1.x, o1.y, 5.2, op);
+        if (o0.z >= 0) drawThemedPlasmaOrb(ctx, o0.x, o0.y, 5.2, pal, op);
+        if (o1.z >= 0) drawThemedPlasmaOrb(ctx, o1.x, o1.y, 5.2, pal, op);
       } else if (Math.sin(t * 3.8) > 0.72) {
         P.drawLightningBolt(ctx, 14, -10, 7.5, pal.mid, op * 0.65, -0.6);
       }

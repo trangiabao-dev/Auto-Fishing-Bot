@@ -40,6 +40,31 @@
       core: "#fff8fd", mid: "#f4b8df", deep: "#b592f2", accent: "#ffe89e",
       patch: "#523d6e", blush: "rgba(255, 146, 198, 0.56)", eye: "#3a2852",
       glow: "rgba(242, 170, 216, 0.44)", spark: ["#ffe8f6", "#f4b4dc", "#d6bcff"]
+    },
+    element_pyro: {
+      core: "#fffda6", mid: "#ff7a02", deep: "#ff2608", accent: "#ffe33b",
+      patch: "#7a2614", blush: "rgba(255, 118, 128, 0.62)", eye: "#3b1c12",
+      glow: "rgba(255, 134, 48, 0.44)", spark: ["#fff5b8", "#ffae42", "#ff5b36"]
+    },
+    element_electro: {
+      core: "#f7f3ff", mid: "#c9a6ff", deep: "#7a58e6", accent: "#fff18a",
+      patch: "#3d267a", blush: "rgba(255, 146, 206, 0.58)", eye: "#2c1759",
+      glow: "rgba(176, 134, 255, 0.46)", spark: ["#fff49e", "#c9a6ff", "#8ceeff"]
+    },
+    element_hydro: {
+      core: "#f2fbff", mid: "#6ed6ff", deep: "#2278e8", accent: "#ccf4ff",
+      patch: "#143c7a", blush: "rgba(255, 148, 188, 0.58)", eye: "#133266",
+      glow: "rgba(77, 198, 255, 0.46)", spark: ["#e6fbff", "#6ed6ff", "#88a8ff"]
+    },
+    element_geo: {
+      core: "#fffbe8", mid: "#f5cc6c", deep: "#c48428", accent: "#fff4be",
+      patch: "#5e4018", blush: "rgba(255, 140, 140, 0.56)", eye: "#3e270c",
+      glow: "rgba(245, 204, 108, 0.46)", spark: ["#fff6c4", "#f5cc6c", "#e69f44"]
+    },
+    element_dendro: {
+      core: "#f4ffec", mid: "#a4f082", deep: "#3f9458", accent: "#fff29a",
+      patch: "#1f5438", blush: "rgba(255, 148, 164, 0.56)", eye: "#193e29",
+      glow: "rgba(164, 240, 130, 0.46)", spark: ["#efffb8", "#a4f082", "#86f5c6"]
     }
   };
 
@@ -49,7 +74,12 @@
     pearl: "jellyfish",
     sakura_night: "kitsune",
     moon_smoke: "smoke_cat",
-    lavender_mist: "cloud_panda"
+    lavender_mist: "cloud_panda",
+    element_pyro: "hoa_tinh_linh",
+    element_electro: "electro_cloud",
+    element_hydro: "jellyfish",
+    element_geo: "crane",
+    element_dendro: "seelie"
   };
 
   global.MascotRegistry = {

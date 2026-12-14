@@ -1,0 +1,69 @@
+/* ================= CHỦ ĐỀ NGUYÊN TỐ THỦY: THỦY TRIỀU LAM NGỌC ================= */
+
+[data-theme="element_hydro"] {
+  --app-bg: #0c192c;
+  --app-bg-grad: linear-gradient(180deg, #11243f 0%, #0c192c 52%, #091323 100%);
+  --hero-sky: linear-gradient(164deg, #0d2244 0%, #174982 50%, #2276b2 84%, #48a6dc 100%);
+  --wave-back: rgba(62, 172, 248, 0.28);
+  --wave-front: rgba(84, 212, 255, 0.28);
+  --wave-sheen: rgba(218, 246, 255, 0.72);
+
+  --surface: rgba(20, 41, 70, 0.78);
+  --surface-strong: rgba(29, 57, 96, 0.92);
+  --surface-soft: rgba(13, 28, 50, 0.76);
+  --border-soft: rgba(128, 212, 255, 0.20);
+  --shadow-card: 0 6px 22px rgba(3, 10, 26, 0.42), inset 0 1px 0 rgba(176, 230, 255, 0.10);
+  --shadow-pill: 0 2px 10px rgba(3, 10, 26, 0.34);
+
+  --ink: #eff8ff;
+  --ink-soft: #aed0ec;
+  --ink-muted: #789ec2;
+  --accent: #54cbff;
+  --accent-soft: rgba(84, 203, 255, 0.19);
+  --accent-farm: #56eab4;
+  --accent-farm-soft: rgba(86, 234, 180, 0.18);
+
+  --brand-grad: linear-gradient(135deg, #32b0ee, #206ad4);
+  --btn-start-grad: linear-gradient(135deg, #26d39c, #14a679);
+  --btn-stop-grad: linear-gradient(135deg, #ff6688, #df3a62);
+  --btn-idle-bg: rgba(148, 198, 242, 0.15);
+  --btn-idle-ink: #97bde0;
+
+  --scroll-thumb: rgba(132, 210, 252, 0.32);
+
+  --log-blue: #76d8ff;
+  --log-blue-bg: rgba(84, 203, 255, 0.16);
+  --log-amber: #ffd67a;
+  --log-amber-bg: rgba(255, 214, 122, 0.15);
+  --log-green: #64f2be;
+  --log-green-bg: rgba(100, 242, 190, 0.15);
+  --log-purple: #d0b8ff;
+  --log-purple-bg: rgba(194, 164, 255, 0.16);
+  --log-rose: #ff92ac;
+  --log-rose-bg: rgba(255, 132, 162, 0.16);
+
+  --fx-cta-glow: rgba(74, 198, 255, 0.30);
+  --fx-cta-glow-strong: rgba(104, 220, 255, 0.56);
+  --fx-flash: rgba(84, 203, 255, 0.38);
+  --fx-combo: #a6f2ff;
+}
+
+[data-theme="element_hydro"] .fx-element-hydro {
+  display: block;
+}
+
+.swatch-element-hydro {
+  background: linear-gradient(135deg, #0f2c58 0%, #2276b2 54%, #54cbff 84%, #d6f7ff 100%);
+}
+
+[data-theme="element_hydro"] .card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(120px 44px at 50% 0%, rgba(104, 216, 255, 0.11), transparent 72%),
+    linear-gradient(135deg, rgba(136, 224, 255, 0.24) 0 1px, transparent 1px 100%) top left / 14px 14px no-repeat,
+    linear-gradient(315deg, rgba(136, 224, 255, 0.18) 0 1px, transparent 1px 100%) bottom right / 14px 14px no-repeat;
+}

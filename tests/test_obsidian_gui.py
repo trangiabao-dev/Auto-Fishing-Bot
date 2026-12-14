@@ -348,3 +348,60 @@ def test_clear_webview2_http_cache_preserves_local_storage(tmp_path):
     assert not cache_dir.exists()
     assert not code_cache_dir.exists()
     assert (ls_dir / "dummy.dat").is_file()
+
+
+def test_app_icon_and_avatar_assets_and_build_wiring(monkeypatch):
+    from PIL import Image
+    import app_gui
+    import build_exe
+    import ui.window_win32 as win32
+
+    icon_path = Path("assets/app_icon.ico")
+    assert icon_path.is_file()
+
+    with Image.open(icon_path) as ico:
+        sizes = ico.info.get("sizes") or set()
+        for req in ((16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)):
+            assert req in sizes, f"Missing ICO size {req}"
+
+    cmd = build_exe.get_pyinstaller_command(os.path.abspath("."))
+    assert "--icon" in cmd
+    idx = cmd.index("--icon")
+    assert os.path.normcase(cmd[idx + 1]) == os.path.normcase(os.path.abspath(str(icon_path)))
+
+    assert os.path.normcase(app_gui.get_app_icon_path()) == os.path.normcase(os.path.abspath(str(icon_path)))
+
+    # set_window_icon & set_app_user_model_id must be safe on invalid inputs / non-Windows
+    win32.set_app_user_model_id("AutoFishingBot.Pro.v2.6")
+    assert win32.set_window_icon(0, str(icon_path)) is False
+    assert win32.set_window_icon(12345, "non_existent_icon_123.ico") is False
+
+    sent_msgs = []
+
+    class FakeFn:
+        def __init__(self, ret):
+            self.ret = ret
+            self.argtypes = None
+            self.restype = None
+
+        def __call__(self, *args):
+            if len(args) == 4:
+                sent_msgs.append(args)
+            return self.ret
+
+    class FakeUser32:
+        def __init__(self):
+            self.LoadImageW = FakeFn(999)
+            self.SendMessageW = FakeFn(0)
+
+        def GetSystemMetrics(self, idx):
+            return 32 if idx in (11, 12) else 16
+
+    import ctypes
+    monkeypatch.setattr(ctypes.windll, "user32", FakeUser32(), raising=False)
+    assert win32.set_window_icon(12345, str(icon_path)) is True
+    assert len(sent_msgs) == 2
+
+    html = Path("ui/obsidian_glass.html").read_text(encoding="utf-8")
+    assert 'viewBox="0 0 256 256"' in html
+    assert "#fff2b2" in html

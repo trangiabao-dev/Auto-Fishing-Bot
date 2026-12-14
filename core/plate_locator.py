@@ -36,11 +36,15 @@ import numpy as np
 
 from core.geometry import Rect
 
-HSV_LO = (50, 135, 105)
-HSV_HI = (78, 255, 255)
+HSV_LO = (48, 120, 105)
+HSV_HI = (83, 255, 255)
 # Sắc thái chữ cặp đôi (Cyan / Sky-blue)
-HSV_CYAN_LO = (95, 110, 130)
-HSV_CYAN_HI = (105, 255, 255)
+HSV_CYAN_LO = (84, 100, 125)
+HSV_CYAN_HI = (106, 255, 255)
+# Sắc thái nền viên thuốc cặp đôi (Tím / Hồng) giúp tách chữ Cyan khỏi nền nước biển xanh
+HSV_PILL_PURPLE_LO = (122, 75, 85)
+HSV_PILL_PURPLE_HI = (175, 255, 255)
+_PILL_DILATE_KERNEL = cv2.getStructuringElement(cv2.MORPH_RECT, (11, 9))
 
 # Fractions of the frame: (x0, y0, x1, y1). The chat log prints the player's own nickname in the same
 # neon green as the plate; it must never be matched as a plate.
@@ -78,15 +82,45 @@ class _Template:
 
 
 def hue_mask(bgr: np.ndarray) -> np.ndarray:
-    """uint8 0/255 mask of 'neon green' pixels (name-plate text)."""
+    """uint8 0/255 mask of 'neon green' pixels (name-plate text), suppressing isolated 1-2px ocean/foliage speckles."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-    return cv2.inRange(hsv, HSV_LO, HSV_HI)
+    raw = cv2.inRange(hsv, HSV_LO, HSV_HI)
+    nb = cv2.boxFilter(raw, -1, (3, 3), normalize=True, borderType=cv2.BORDER_REPLICATE)
+    _, dense = cv2.threshold(nb, 70, 255, cv2.THRESH_BINARY)
+    return cv2.bitwise_and(raw, dense)
 
 
 def couple_plate_mask(bgr: np.ndarray) -> np.ndarray:
     """uint8 0/255 mask of couple name-plate text (cyan text only, invariant to decorative badges)."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     return cv2.inRange(hsv, HSV_CYAN_LO, HSV_CYAN_HI)
+
+
+def couple_pill_mask(bgr: np.ndarray) -> np.ndarray:
+    """uint8 0/255 mask of cyan couple text strictly inside/adjacent to a purple/pink pill background."""
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    cyan = cv2.inRange(hsv, HSV_CYAN_LO, HSV_CYAN_HI)
+    if not np.any(cyan):
+        return cyan
+    purple = cv2.inRange(hsv, HSV_PILL_PURPLE_LO, HSV_PILL_PURPLE_HI)
+    if not np.any(purple):
+        return np.zeros_like(cyan)
+    pill_zone = cv2.dilate(purple, _PILL_DILATE_KERNEL)
+    return cv2.bitwise_and(cyan, pill_zone)
+
+
+def _is_tilted_non_text(sub_mask: np.ndarray) -> bool:
+    """Rejects diagonal 3D world props (e.g. tilted green swords/wings) while keeping horizontal UI text."""
+    th, tw = sub_mask.shape[:2]
+    if tw < 18 or th < 8:
+        return False
+    third = max(3, tw // 3)
+    yl = np.where(sub_mask[:, :third] > 0)[0]
+    yr = np.where(sub_mask[:, tw - third:] > 0)[0]
+    if len(yl) < 3 or len(yr) < 3:
+        return False
+    dy = abs(float(yl.mean()) - float(yr.mean()))
+    return dy > max(4.5, 0.30 * th) and (dy / float(tw)) > 0.065
 
 
 def _load_templates(path_or_dir: str) -> List[_Template]:
@@ -107,10 +141,18 @@ def _load_templates(path_or_dir: str) -> List[_Template]:
         ys, xs = np.where(m > 0)
         m_type = "green"
         if len(xs) < 25:
-            # Try couple cyan / heart mask
-            m = couple_plate_mask(img)
-            ys, xs = np.where(m > 0)
-            m_type = "couple"
+            hsv_tpl = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+            purp_px = cv2.countNonZero(cv2.inRange(hsv_tpl, HSV_PILL_PURPLE_LO, HSV_PILL_PURPLE_HI))
+            pill_ratio = float(purp_px) / float(max(1, img.shape[0] * img.shape[1]))
+            if pill_ratio >= 0.12:
+                m = couple_pill_mask(img)
+                ys, xs = np.where(m > 0)
+                m_type = "couple_pill"
+            if len(xs) < 25:
+                # Try plain couple cyan mask (no purple/pink pill)
+                m = couple_plate_mask(img)
+                ys, xs = np.where(m > 0)
+                m_type = "couple"
         if len(xs) < 25:
             continue  # Not a recognized plate format
         x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
@@ -125,7 +167,7 @@ def _load_templates(path_or_dir: str) -> List[_Template]:
 
 class PlateLocator:
     def __init__(self, template_path_or_dir: Optional[str], min_score: float = 0.55,
-                 scale_probe: Sequence[float] = (0.92, 1.0, 1.08), max_blobs: int = 16,
+                 scale_probe: Sequence[float] = (0.92, 1.0, 1.08), max_blobs: int = 24,
                  emulator_mode: bool = False):
         self._min_score = min_score
         self._probe = tuple(scale_probe)
@@ -140,24 +182,34 @@ class PlateLocator:
             self._templates = _load_templates(template_path_or_dir)
             # Dynamic frame mask selection:
             types = {t.mask_type for t in self._templates}
-            if types == {"green"}:
-                self._frame_mask = hue_mask
-            elif types == {"couple"}:
-                self._frame_mask = couple_plate_mask
+            mask_fns = []
+            if "green" in types:
+                mask_fns.append(hue_mask)
+            if "couple_pill" in types:
+                mask_fns.append(couple_pill_mask)
+            if "couple" in types:
+                mask_fns.append(couple_plate_mask)
+            if len(mask_fns) == 1:
+                self._frame_mask = mask_fns[0]
             else:
-                self._frame_mask = lambda bgr: hue_mask(bgr) | couple_plate_mask(bgr)
+                def _combined_mask(bgr: np.ndarray, fns=tuple(mask_fns)) -> np.ndarray:
+                    acc = fns[0](bgr)
+                    for fn in fns[1:]:
+                        acc = cv2.bitwise_or(acc, fn(bgr))
+                    return acc
+                self._frame_mask = _combined_mask
 
     def set_emulator_mode(self, enabled: bool) -> None:
         self._emulator_mode = bool(enabled)
 
     # ------------------------------------------------------------------ public
     def locate(self, frame_bgr: np.ndarray, origin: Tuple[int, int] = (0, 0),
-               window: Optional[Rect] = None) -> Optional[PlateHit]:
-        hits = self.candidates(frame_bgr, origin, window)
+               window: Optional[Rect] = None, exclude_rects: Sequence[Rect] = ()) -> Optional[PlateHit]:
+        hits = self.candidates(frame_bgr, origin, window, exclude_rects=exclude_rects)
         return hits[0] if hits else None
 
     def candidates(self, frame_bgr: np.ndarray, origin: Tuple[int, int] = (0, 0),
-                   window: Optional[Rect] = None) -> List[PlateHit]:
+                   window: Optional[Rect] = None, exclude_rects: Sequence[Rect] = ()) -> List[PlateHit]:
         """All plausible plates (best first), one per text blob. `window` is in SCREEN coordinates."""
         fh, fw = frame_bgr.shape[:2]
         ox, oy = origin
@@ -179,6 +231,13 @@ class PlateLocator:
             mx0, my0, mx1, my1 = MOBILE_CHAT_ZONE
             mask[max(0, int(fh * my0) - wy0):max(0, int(fh * my1) - wy0),
                  max(0, int(fw * mx0) - wx0):max(0, int(fw * mx1) - wx0)] = 0
+        for er in exclude_rects:
+            ex0 = max(0, er.x - 8 - ox - wx0)
+            ey0 = max(0, er.y - 8 - oy - wy0)
+            ex1 = min(mask.shape[1], er.right + 8 - ox - wx0)
+            ey1 = min(mask.shape[0], er.bottom + 8 - oy - wy0)
+            if ex1 > ex0 and ey1 > ey0:
+                mask[ey0:ey1, ex0:ex1] = 0
         if int(np.count_nonzero(mask)) < 20:
             return []
 
@@ -193,7 +252,12 @@ class PlateLocator:
                     continue
                 tx0, ty0 = bx + int(xs.min()), by + int(ys.min())
                 tw, th = int(xs.max() - xs.min()) + 1, int(ys.max() - ys.min()) + 1
-                if th <= 0 or (tw / float(th)) < 1.5:
+                if th <= 0 or th > 0.052 * fh or (tw / float(th)) < 1.5:
+                    continue
+                fill = float(len(xs)) / float(max(1, tw * th))
+                if fill > 0.78:
+                    continue
+                if _is_tilted_non_text(mask[ty0:ty0 + th, tx0:tx0 + tw]):
                     continue
                 scale = max(0.35, min(3.0, th / _CANONICAL_TEXT_H))
                 pad_l = int(round(0.35 * tw))
@@ -231,8 +295,8 @@ class PlateLocator:
         boxes = []
         for i in range(1, n):
             x, y, w, h, area = (int(v) for v in stats[i])
-            if h < 5 or w < 12 or h > 0.12 * frame_h or w < 1.6 * h:
-                continue                      # a name is a wide, short text line
+            if h < 5 or w < 12 or h > 0.12 * frame_h or w < 1.6 * h or w > 18.0 * h:
+                continue                      # a name is a wide, short text line (not an ocean wave streak)
             boxes.append((area, x, y, w, h))
         boxes.sort(reverse=True)              # biggest first; cap the work in busy scenes
         return [(x, y, w, h) for _, x, y, w, h in boxes[: self._max_blobs]]
@@ -331,15 +395,31 @@ class PlateTracker:
         self._last = None
         self._last_seen = -1e9
 
-    def update(self, frame_bgr: np.ndarray, origin: Tuple[int, int] = (0, 0)) -> TrackResult:
+    def update(self, frame_bgr: np.ndarray, origin: Tuple[int, int] = (0, 0),
+               exclude_rects: Sequence[Rect] = ()) -> TrackResult:
         now = self._clock()
         fh, fw = frame_bgr.shape[:2]
         target_center_x = self._center_x if self._center_x is not None else (origin[0] + fw / 2.0)
+        is_auto_screen = bool(getattr(self._loc, "_auto_mode", False) and fw >= 200)
+        auto_corridor = max(self._center_corridor, 0.085 * fw)
+
+        def _query(win: Optional[Rect]) -> List[PlateHit]:
+            if exclude_rects:
+                found = self._loc.candidates(frame_bgr, origin, win, exclude_rects=exclude_rects)
+            else:
+                found = self._loc.candidates(frame_bgr, origin, win)
+            if is_auto_screen:
+                found = [
+                    h for h in found
+                    if abs(h.text.center.x - target_center_x) <= auto_corridor
+                    and (0.22 * fh <= (h.text.center.y - origin[1]) <= 0.78 * fh)
+                ]
+            return found
 
         # 1. WINDOWED TRACKING (Sticky Anchor active)
         if self._last is not None and now - self._last_seen < self._lost_after:
             window = self._last.text.inflate(*self._margin)
-            hits = self._loc.candidates(frame_bgr, origin, window)
+            hits = _query(window)
             chosen = self._choose(hits)
             if chosen is not None:
                 motion = (chosen.text.center.x - self._last.text.center.x,
@@ -352,7 +432,7 @@ class PlateTracker:
         if now - self._last_global < self._global_every:
             return TrackResult(self._last, "LOST", motion=(0, 0))
         self._last_global = now
-        hits = self._loc.candidates(frame_bgr, origin)
+        hits = _query(None)
         if not hits:
             return TrackResult(self._last, "LOST", motion=(0, 0))
 
@@ -423,7 +503,8 @@ def _dist(a: PlateHit, b: PlateHit) -> float:
     return float(np.hypot(ac.x - bc.x, ac.y - bc.y))
 
 
-def capture_player_plate(frame_bgr: np.ndarray, save_path: str) -> Optional[PlateHit]:
+def capture_player_plate(frame_bgr: np.ndarray, save_path: str,
+                         exclude_rects: Sequence[Rect] = ()) -> Optional[PlateHit]:
     """
     Captures the green name plate closest to the center of `frame_bgr`,
     normalizes its height to canonical ~14px text height, and writes it to `save_path`.
@@ -431,7 +512,7 @@ def capture_player_plate(frame_bgr: np.ndarray, save_path: str) -> Optional[Plat
     if frame_bgr is None or frame_bgr.size == 0:
         return None
     fh, fw = frame_bgr.shape[:2]
-    cands = PlateLocator(AUTO_PLAYER_TOKEN, min_score=0.55).candidates(frame_bgr)
+    cands = PlateLocator(AUTO_PLAYER_TOKEN, min_score=0.55).candidates(frame_bgr, exclude_rects=exclude_rects)
     if not cands:
         return None
     cx, cy = fw / 2.0, fh * 0.5

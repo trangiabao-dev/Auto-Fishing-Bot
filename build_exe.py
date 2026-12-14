@@ -24,12 +24,8 @@ def prepare_release_config(src_config_path: str, dst_config_path: str) -> dict:
         json.dump(data, f, indent=2, ensure_ascii=False)
     return data
 
-def build():
-    print("🚀 Bắt đầu đóng gói AutoFishingBot sang .exe (Bản tối ưu dung lượng)...")
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    os.chdir(base_dir)
-
-    # PyInstaller chỉ đóng gói runtime code, không nhúng trùng lặp assets vào _internal
+def get_pyinstaller_command(base_dir: str) -> list:
+    """Builds the PyInstaller command list, attaching assets/app_icon.ico when present."""
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
@@ -52,8 +48,21 @@ def build():
         "--exclude-module", "bot_engine",
         "--exclude-module", "core",
         "--exclude-module", "ui",
-        "launcher.py"
     ]
+    icon_path = os.path.join(base_dir, "assets", "app_icon.ico")
+    if os.path.isfile(icon_path):
+        cmd.extend(["--icon", icon_path])
+    cmd.append("launcher.py")
+    return cmd
+
+
+def build():
+    print("🚀 Bắt đầu đóng gói AutoFishingBot sang .exe (Bản tối ưu dung lượng)...")
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    os.chdir(base_dir)
+
+    # PyInstaller chỉ đóng gói runtime code, không nhúng trùng lặp assets vào _internal
+    cmd = get_pyinstaller_command(base_dir)
     
     res = subprocess.run(cmd)
     if res.returncode != 0:

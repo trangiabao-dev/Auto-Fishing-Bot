@@ -1,4 +1,5 @@
 import ctypes
+import os
 import time
 from ctypes import wintypes
 import numpy as np
@@ -150,6 +151,36 @@ def find_emulator_render_rect() -> Optional[Tuple[int, int, int, int]]:
     return find_emulator_window_and_rect()[1]
 
 
+def find_bot_window_rect() -> Optional[Tuple[int, int, int, int]]:
+    """Returns screen rect (x, y, w, h) of this process's visible Auto Fishing Bot GUI window, if open."""
+    try:
+        user32 = ctypes.windll.user32
+        cur_pid = os.getpid()
+        found_rect: Optional[Tuple[int, int, int, int]] = None
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+
+        def enum_cb(hwnd, _lparam):
+            nonlocal found_rect
+            if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+                return True
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if int(pid.value) != cur_pid:
+                return True
+            title = _get_win_text(hwnd).lower()
+            if "auto fishing bot" in title:
+                r = _get_win_rect(hwnd)
+                if r[2] >= 180 and r[3] >= 100:
+                    found_rect = r
+                    return False
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
+        return found_rect
+    except Exception:
+        return None
+
+
 class ScreenCapturer:
     """
     High-performance screen capturer utilizing 'mss'.
@@ -163,11 +194,21 @@ class ScreenCapturer:
         self._emulator_mode = bool(emulator_mode)
         self._cached_emu_rect: Optional[Tuple[int, int, int, int]] = None
         self._cached_emu_ts: float = 0.0
+        self._cached_bot_rect: Optional[Tuple[int, int, int, int]] = None
+        self._cached_bot_ts: float = 0.0
 
     def set_emulator_mode(self, enabled: bool) -> None:
         self._emulator_mode = bool(enabled)
         self._cached_emu_rect = None
         self._cached_emu_ts = 0.0
+
+    def get_bot_window_rect(self, max_age_s: float = 0.5) -> Optional[Tuple[int, int, int, int]]:
+        """Returns cached screen rect of the bot's own GUI window (refreshed at most every max_age_s)."""
+        now = time.monotonic()
+        if (now - self._cached_bot_ts) >= max_age_s:
+            self._cached_bot_rect = find_bot_window_rect()
+            self._cached_bot_ts = now
+        return self._cached_bot_rect
 
     def get_emulator_viewport(self, max_age_s: float = 0.5) -> Optional[Tuple[int, int, int, int]]:
         """Returns cached emulator inner viewport clamped safely inside virtual desktop bounds."""

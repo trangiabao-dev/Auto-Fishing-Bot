@@ -44,6 +44,10 @@ class CastButtonGuard:
     DEFAULT_X_OFFSET_1080P: Tuple[int, int] = (-51, 132)  # dx, dy to [X] center
     MOBILE_CENTER_1080P: Tuple[int, int] = (1539, 647)
     MOBILE_X_OFFSET_1080P: Tuple[int, int] = (-77, 170)
+    HUD_REL_X_RANGE: Tuple[float, float] = (0.775, 0.945)
+    HUD_REL_Y_RANGE: Tuple[float, float] = (0.48, 0.84)
+    RECALIBRATE_DIST_PX: float = 80.0
+    RECALIBRATE_SCORE_THRESH: float = 0.85
 
     def __init__(
         self,
@@ -112,11 +116,18 @@ class CastButtonGuard:
         base_x_off = self.MOBILE_X_OFFSET_1080P if self._emulator_mode else self.DEFAULT_X_OFFSET_1080P
 
         if frame_wh is not None:
-            sx = frame_wh[0] / 1920.0
-            sy = frame_wh[1] / 1080.0
+            fw, fh = frame_wh
+            sx = fw / 1920.0
+            sy = fh / 1080.0
             scale_r = min(sx, sy)
         else:
             sx = sy = scale_r = 1.0
+            if frame_gray is not None:
+                fh, fw = frame_gray.shape[:2]
+            elif self._default_center == self.DEFAULT_CENTER_1080P:
+                fw, fh = 1920, 1080
+            else:
+                fw = fh = 0
 
         scaled_x_off = (int(round(base_x_off[0] * sx)), int(round(base_x_off[1] * sy)))
         eff_keep_out_x = self._keep_out_x_radius * scale_r
@@ -138,15 +149,7 @@ class CastButtonGuard:
         dist = math.hypot(center[0] - eff_anchor[0], center[1] - eff_anchor[1])
         dist_to_x = math.hypot(center[0] - x_btn_center[0], center[1] - x_btn_center[1])
 
-        # Re-calibrate smoothly if the emulator window was moved/resized by the user
-        cal_thresh = 0.78 if self._emulator_mode else 0.80
-        if self._calibrated and dist > 80.0 and score >= cal_thresh and dist_to_x > eff_keep_out_x:
-            self._last_x_offset = scaled_x_off
-            self._last_keep_out_x = eff_keep_out_x
-            self.calibrate(center)
-            return CastVerificationResult(valid=True, score=score, center=center, dist_to_anchor=0.0)
-
-        # 1. Proximity to [X] keep-out zone
+        # 1. Proximity to [X] keep-out zone (must run before HUD/recalibration checks)
         if dist_to_x <= eff_keep_out_x:
             return CastVerificationResult(
                 valid=False,
@@ -155,6 +158,45 @@ class CastButtonGuard:
                 dist_to_anchor=dist,
                 veto_reason=f"Candidate too close to [X] button ({dist_to_x:.1f}px <= {eff_keep_out_x:.1f}px)",
             )
+
+        # 2. Lock cast button to its physical HUD zone
+        if fw > 0 and fh > 0:
+            rel_x = (center[0] - origin[0]) / float(fw)
+            rel_y = (center[1] - origin[1]) / float(fh)
+            if not (
+                self.HUD_REL_X_RANGE[0] <= rel_x <= self.HUD_REL_X_RANGE[1]
+                and self.HUD_REL_Y_RANGE[0] <= rel_y <= self.HUD_REL_Y_RANGE[1]
+            ):
+                return CastVerificationResult(
+                    valid=False,
+                    score=score,
+                    center=center,
+                    dist_to_anchor=dist,
+                    veto_reason=(
+                        f"Candidate outside cast HUD zone: rel=({rel_x:.3f}, {rel_y:.3f}) "
+                        f"not in x={self.HUD_REL_X_RANGE}, y={self.HUD_REL_Y_RANGE}"
+                    ),
+                )
+
+        # 3. Separate higher threshold for far anchor jumps (dist > 80px)
+        cal_thresh = 0.78 if self._emulator_mode else 0.80
+        recal_thresh = self.RECALIBRATE_SCORE_THRESH
+        if dist > self.RECALIBRATE_DIST_PX:
+            if score < recal_thresh:
+                return CastVerificationResult(
+                    valid=False,
+                    score=score,
+                    center=center,
+                    dist_to_anchor=dist,
+                    veto_reason=(
+                        f"Far anchor jump ({dist:.1f}px > {self.RECALIBRATE_DIST_PX:.1f}px) "
+                        f"requires score >= {recal_thresh:.2f} (got {score:.2f})"
+                    ),
+                )
+            self._last_x_offset = scaled_x_off
+            self._last_keep_out_x = eff_keep_out_x
+            self.calibrate(center)
+            return CastVerificationResult(valid=True, score=score, center=center, dist_to_anchor=0.0)
 
         # 2. Anchor drift check
         if score < 0.82 and dist > eff_max_drift:

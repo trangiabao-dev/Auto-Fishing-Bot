@@ -19,6 +19,8 @@ from core.updater import GitHubUpdater
 from ui.window_win32 import (
     apply_windows11_rounded_corners,
     get_window_hwnd,
+    set_app_user_model_id,
+    set_window_icon,
     set_window_opacity,
     set_window_topmost,
 )
@@ -36,6 +38,16 @@ os.chdir(BASE_DIR)
 
 EXPANDED_SIZE: Tuple[int, int] = (430, 525)
 MINI_SIZE: Tuple[int, int] = (430, 228)
+
+
+def get_app_icon_path() -> str:
+    """Returns absolute path to assets/app_icon.ico across dev, onedir, and onefile builds."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled = os.path.join(meipass, "assets", "app_icon.ico")
+        if os.path.isfile(bundled):
+            return bundled
+    return os.path.join(BASE_DIR, "assets", "app_icon.ico")
 
 def _discover_ui_themes() -> set:
     """Auto-discovers theme IDs from all CSS files under ui/chu_de/ recursively."""
@@ -625,7 +637,8 @@ class BotAppController:
 
         from core.plate_locator import PlateLocator
 
-        cands = PlateLocator("AUTO", min_score=0.55).candidates(frame)
+        excl = self.engine._get_bot_exclude_rects() if self.engine is not None else ()
+        cands = PlateLocator("AUTO", min_score=0.55).candidates(frame, exclude_rects=excl)
         if not cands:
             return {
                 "ok": False,
@@ -646,7 +659,8 @@ class BotAppController:
 
         filename = f"{slug}.png"
         save_path = os.path.join("assets", "B2_DangCau", "vat_neo_ten", "archive", filename)
-        hit = capture_player_plate(self._pending_capture_frame, save_path)
+        excl = self.engine._get_bot_exclude_rects() if self.engine is not None else ()
+        hit = capture_player_plate(self._pending_capture_frame, save_path, exclude_rects=excl)
         self._pending_capture_frame = None
         if hit is None or not os.path.exists(save_path):
             return {"ok": False, "message": "Không thể cắt và lưu bảng tên từ màn hình hiện tại."}
@@ -1057,7 +1071,9 @@ class AutoFishingApp:
     def __init__(self, controller: Optional[BotAppController] = None):
         import webview
 
+        set_app_user_model_id("AutoFishingBot.Pro.v2.6")
         self.controller = controller or BotAppController()
+        self.icon_path = get_app_icon_path()
         html_path = os.path.join(BASE_DIR, "ui", "obsidian_glass.html")
         self.hwnd: Optional[int] = None
         self.window = webview.create_window(
@@ -1114,6 +1130,7 @@ class AutoFishingApp:
             if hwnd:
                 apply_windows11_rounded_corners(hwnd)
                 set_window_topmost(hwnd, self.controller.is_topmost)
+                set_window_icon(hwnd, self.icon_path)
 
         self._dispatch_window_action(_do_show)
 
@@ -1127,6 +1144,7 @@ class AutoFishingApp:
         if hwnd:
             apply_windows11_rounded_corners(hwnd)
             set_window_topmost(hwnd, self.controller.is_topmost)
+            set_window_icon(hwnd, self.icon_path)
 
     def _on_window_closing(self) -> None:
         self.controller.shutdown()

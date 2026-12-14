@@ -3,7 +3,7 @@ import time
 import random
 import threading
 from enum import Enum
-from typing import Dict, Any, Optional, Tuple, Callable
+from typing import Dict, Any, Optional, Sequence, Tuple, Callable
 from datetime import datetime
 
 from core.screen_capture import ScreenCapturer, has_pc_play_together_window, find_emulator_render_rect, find_emulator_window_and_rect
@@ -336,6 +336,36 @@ class BotEngine:
                     return True, hit
         return False, None
 
+    def _is_genuine_rod_retracted(
+        self,
+        sc2: Dict[str, ScanHit],
+        full_frame: np.ndarray,
+        full_offset: Tuple[int, int],
+    ) -> bool:
+        """
+        Confirms genuine rod retraction in STAGE_2: requires a CastButtonGuard-valid
+        cast button match AND confirms the Stage 2 Reel button is no longer visible.
+        """
+        cast_hit = sc2.get("cast")
+        if cast_hit is None or not cast_hit.found:
+            return False
+
+        reel_hit = sc2.get("reel")
+        if reel_hit is None:
+            reel_hit = self.scanner.scan(full_frame, origin=full_offset, names=["reel"]).get("reel")
+        if reel_hit is not None and reel_hit.found:
+            return False
+
+        fh, fw = full_frame.shape[:2]
+        cand_center = (cast_hit.x + cast_hit.w // 2, cast_hit.y + cast_hit.h // 2)
+        verify_res = self.cast_guard.verify_candidate(
+            cand_center,
+            cast_hit.score,
+            origin=full_offset,
+            frame_wh=(fw, fh),
+        )
+        return bool(verify_res.valid)
+
     @staticmethod
     def _clamp_region(region, frame, offset):
         """Keeps a capture region inside the captured monitor so mss never gets an off-screen box."""
@@ -345,6 +375,41 @@ class BotEngine:
         x0, y0 = max(ox, x), max(oy, y)
         x1, y1 = min(ox + fw, x + w), min(oy + fh, y + h)
         return (x0, y0, max(1, x1 - x0), max(1, y1 - y0))
+
+    def _get_bot_exclude_rects(self) -> Tuple[Rect, ...]:
+        """Returns screen-space Rect of the bot's own overlay window so vision never locks onto itself."""
+        fn = getattr(self.capturer, "get_bot_window_rect", None)
+        if not callable(fn):
+            return ()
+        br = fn()
+        if isinstance(br, tuple) and len(br) == 4 and all(isinstance(v, (int, float)) for v in br):
+            bx, by, bw, bh = (int(v) for v in br)
+            if bw > 0 and bh > 0:
+                return (Rect(bx, by, bw, bh),)
+        return ()
+
+    @staticmethod
+    def _trim_bot_window_from_roi(
+        roi: Tuple[int, int, int, int],
+        exclude_rects: Sequence[Rect],
+    ) -> Tuple[int, int, int, int]:
+        """Trims side overlap when the bot overlay window slightly intrudes into the left/right edge of Head ROI."""
+        rx, ry, rw, rh = roi
+        for er in exclude_rects:
+            if er.bottom <= ry or er.y >= ry + rh:
+                continue
+            # Left-edge intrusion (< 45% of ROI width)
+            if er.x <= rx < er.right < rx + int(rw * 0.45):
+                new_x = min(rx + rw - 80, er.right + 4)
+                if new_x > rx:
+                    rw -= (new_x - rx)
+                    rx = new_x
+            # Right-edge intrusion (< 45% of ROI width)
+            elif rx + int(rw * 0.55) < er.x < rx + rw <= er.right:
+                new_right = max(rx + 80, er.x - 4)
+                if new_right < rx + rw:
+                    rw = new_right - rx
+        return (rx, ry, rw, rh)
 
     def _find_repair_button(
         self,
@@ -1002,9 +1067,12 @@ class BotEngine:
                             full_frame, full_offset = self.capturer.capture(None)
 
                             # 1. Định vị nhân vật qua PlateTracker (P1a: hue-mask, blob-based, windowed)
-                            track_res = self.plate_tracker.update(full_frame, full_offset)
+                            bot_exclude_rects = self._get_bot_exclude_rects()
+                            if bot_exclude_rects:
+                                track_res = self.plate_tracker.update(full_frame, full_offset, exclude_rects=bot_exclude_rects)
+                            else:
+                                track_res = self.plate_tracker.update(full_frame, full_offset)
                             if track_res.state == "LOST":
-                                self.bite_detector.reset()
                                 if lost_start_time is None:
                                     lost_start_time = now
                                 elif (now - lost_start_time) > 1.5:
@@ -1023,6 +1091,7 @@ class BotEngine:
                                 if s_roi.w > max_w:
                                     s_roi = Rect(cx - max_w // 2, s_roi.y, max_w, s_roi.h)
                                 new_roi = self._clamp_region(s_roi.to_tuple(), full_frame, full_offset)
+                                new_roi = self._trim_bot_window_from_roi(new_roi, bot_exclude_rects)
                                 if effective_region is None or is_first_locate:
                                     is_first_locate = False
                                     effective_region = self._last_good_head_roi = new_roi
@@ -1100,8 +1169,8 @@ class BotEngine:
                                     self._set_state(BotState.STAGE_3)
                                     break
 
-                                # ƯU TIÊN SỐ 2: Nút quăng cần hiện lại (cần bị giật lên / chưa vào câu) - qua RegionScanner siêu tốc
-                                if sc2["cast"].found:
+                                # ƯU TIÊN SỐ 2: Nút quăng cần hiện lại (cần bị giật lên / chưa vào câu) - qua CastButtonGuard + xác nhận mất nút Giật Cần
+                                if self._is_genuine_rod_retracted(sc2, full_frame, full_offset):
                                     wait_duration = time.time() - start_wait_time
                                     if wait_duration < 6.0:
                                         # Cần chưa ở dưới nước đủ lâu -> Đây là hụt lệnh quăng cần (chưa quăng thành công), không tính là mất cá
@@ -1147,6 +1216,16 @@ class BotEngine:
                         if effective_region is None:
                             if self._last_good_head_roi is not None:
                                 effective_region = self._last_good_head_roi
+                            elif getattr(self.plate_locator, "_auto_mode", False) and (now - start_wait_time) >= 2.2 and 'full_frame' in locals() and full_frame is not None:
+                                fh_f, fw_f = full_frame.shape[:2]
+                                s_est = fh_f / 1080.0
+                                rw_f = max(80, int(round(200 * s_est)))
+                                rh_f = max(100, int(round(280 * s_est)))
+                                rx_f = full_offset[0] + (fw_f - rw_f) // 2
+                                ry_f = full_offset[1] + int(round(fh_f * 0.24))
+                                effective_region = self._clamp_region((rx_f, ry_f, rw_f, rh_f), full_frame, full_offset)
+                                effective_region = self._trim_bot_window_from_roi(effective_region, self._get_bot_exclude_rects())
+                                self._log(f" -> [TỰ ĐỘNG TÂM MÀN HÌNH] Tên nhân vật đang ẩn/bị che -> Quét vùng đầu giữa màn hình {effective_region}")
                             else:
                                 # Never guess: without a located character there is nothing meaningful to scan.
                                 if now - last_warn_time > 5.0:

@@ -131,7 +131,10 @@ def test_real_ldplayer9_uploaded_screenshots_end_to_end():
 
     def _crop(path, rect):
         vx, vy, vw, vh = rect
-        im = cv2.resize(cv2.imread(path), (1920, 1080), interpolation=cv2.INTER_CUBIC)
+        raw = cv2.imread(path)
+        if raw is None:
+            pytest.skip(f"Cannot read external screenshot in sandbox: {path}")
+        im = cv2.resize(raw, (1920, 1080), interpolation=cv2.INTER_CUBIC)
         return im[vy:vy + vh, vx:vx + vw], (vx, vy)
 
     # Stage 1 windowed
@@ -414,3 +417,119 @@ def test_modern_gui_instantiates_and_switches_modes_cleanly(monkeypatch, tmp_pat
         assert "STAGE_2" in states and "STOPPED" in states
     finally:
         ctrl.shutdown()
+
+
+def test_cast_guard_locks_hud_zone_and_requires_085_for_far_recalibration():
+    """CastButtonGuard rejects candidates outside HUD zone and requires >=0.85 for far anchor jumps (>80px)."""
+    guard = CastButtonGuard(emulator_mode=True)
+
+    # 1. False positive at (1441, 743) on 1920x1087 (rel_x=0.7505 < 0.775)
+    res_fp = guard.verify_candidate((1441, 743), 0.79, origin=(0, 0), frame_wh=(1920, 1087))
+    assert res_fp.valid is False
+    assert "HUD" in (res_fp.veto_reason or "") or "zone" in (res_fp.veto_reason or "")
+
+    guard.calibrate((1539, 651))
+    res_fp_cal = guard.verify_candidate((1441, 743), 0.79, origin=(0, 0), frame_wh=(1920, 1087))
+    assert res_fp_cal.valid is False
+    assert guard.anchor == (1539, 651)
+
+    # 2. All 4 boundaries outside HUD zone (0.775<=rel_x<=0.945, 0.48<=rel_y<=0.84) rejected even at score=0.92
+    for bad_pt in ((1480, 651), (1830, 651), (1550, 500), (1550, 930)):
+        r_out = guard.verify_candidate(bad_pt, 0.92, origin=(0, 0), frame_wh=(1920, 1087))
+        assert r_out.valid is False, f"Boundary point {bad_pt} should be outside HUD zone"
+        assert guard.anchor == (1539, 651)
+
+    # 3. Far jump (>80px) inside HUD zone at (1660, 745): requires score >= 0.85
+    for low_score in (0.79, 0.83):
+        r_low = guard.verify_candidate((1660, 745), low_score, origin=(0, 0), frame_wh=(1920, 1087))
+        assert r_low.valid is False, f"Far jump with score {low_score} should be rejected"
+        assert guard.anchor == (1539, 651)
+
+    r_high = guard.verify_candidate((1660, 745), 0.86, origin=(0, 0), frame_wh=(1920, 1087))
+    assert r_high.valid is True
+    assert guard.anchor == (1660, 745)
+
+
+def test_stage2_genuine_rod_retracted_requires_valid_cast_guard_and_no_reel(monkeypatch):
+    """_is_genuine_rod_retracted requires both CastButtonGuard validity and absence of Stage 2 reel button."""
+    eng = BotEngine({"fishing": {"control_mode": "emulator_click"}})
+    full_frame = np.zeros((1087, 1920, 3), dtype=np.uint8)
+
+    # Case 1: Out-of-HUD false positive cast at (1441, 743) even when reel is absent -> False
+    sc_fp = {
+        "cast": ScanHit(True, 0.79, 1441 - 32, 743 - 32, 64, 64, "inner_phao_cau.png"),
+        "reel": ScanHit(False, 0.0),
+    }
+    assert eng._is_genuine_rod_retracted(sc_fp, full_frame, (0, 0)) is False
+
+    # Case 2: Valid cast at (1539, 651), but reel is still visible via scanner -> False
+    monkeypatch.setattr(
+        eng.scanner,
+        "scan",
+        lambda frame, origin=(0, 0), names=None: {
+            "reel": ScanHit(True, 0.96, 1699, 862, 90, 91, "inner_giat_can.png")
+        },
+    )
+    sc_with_reel = {
+        "cast": ScanHit(True, 0.90, 1539 - 32, 651 - 32, 64, 64, "inner_phao_cau.png"),
+    }
+    assert eng._is_genuine_rod_retracted(sc_with_reel, full_frame, (0, 0)) is False
+
+    # Case 3: Valid cast at (1539, 651) AND reel is absent -> True
+    monkeypatch.setattr(
+        eng.scanner,
+        "scan",
+        lambda frame, origin=(0, 0), names=None: {"reel": ScanHit(False, 0.0)},
+    )
+    assert eng._is_genuine_rod_retracted(sc_with_reel, full_frame, (0, 0)) is True
+
+
+def test_stage2_lost_plate_does_not_reset_bite_detector(monkeypatch):
+    """When plate_tracker returns LOST in STAGE_2, bite_detector.reset() must NOT be called."""
+    from bot_engine import BotState
+    from core.detector import MatchResult
+    from core.plate_locator import TrackResult
+
+    eng = BotEngine({"fishing": {"control_mode": "emulator_click"}})
+    eng._last_good_head_roi = (800, 200, 190, 254)
+
+    reset_calls = []
+    orig_reset = eng.bite_detector.reset
+
+    def tracked_reset():
+        reset_calls.append(1)
+        return orig_reset()
+
+    monkeypatch.setattr(eng.bite_detector, "reset", tracked_reset)
+    monkeypatch.setattr(eng, "_auto_detect_state", lambda: BotState.STAGE_2)
+    monkeypatch.setattr(eng.plate_tracker, "update", lambda f, o=(0, 0): TrackResult(None, "LOST"))
+    monkeypatch.setattr(eng, "_locate_reel_button", lambda *a, **kw: MatchResult(found=False))
+    monkeypatch.setattr(eng.bite_bank, "best_match", lambda *a, **kw: None)
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+
+    full_frame = np.zeros((1087, 1920, 3), dtype=np.uint8)
+    roi_frame = np.zeros((254, 190, 3), dtype=np.uint8)
+    cap_count = [0]
+
+    def fake_capture(region=None):
+        cap_count[0] += 1
+        if region is None:
+            return full_frame, (0, 0)
+        eng._stop_event.set()
+        return roi_frame, (region[0], region[1])
+
+    monkeypatch.setattr(eng.capturer, "capture", fake_capture)
+    eng._run_loop()
+
+    assert cap_count[0] >= 2
+    assert len(reset_calls) == 1
+
+
+def test_bot_engine_trims_bot_window_overlap_from_head_roi():
+    """_trim_bot_window_from_roi trims side overlap when bot overlay window intrudes into Head ROI edge."""
+    from core.geometry import Rect
+
+    eng = BotEngine({"fishing": {"control_mode": "pc_keyboard"}})
+    trimmed = eng._trim_bot_window_from_roi((502, 135, 231, 308), (Rect(12, 12, 508, 545),))
+    assert trimmed[0] >= 520
+    assert trimmed[0] + trimmed[2] == 502 + 231

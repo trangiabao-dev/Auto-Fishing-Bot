@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>AUTO FISHING PRO v2.6</title>
 <link rel="stylesheet" href="chu_de/hieu_ung_dopamine.css" />
-<link rel="stylesheet" href="chu_de/cung_hoang_dao/cu_giai.css" />
 <style>
   /* ================= DESIGN TOKENS & 6 DARK COZY THEMES ================= */
 
@@ -1037,13 +1036,75 @@
     stroke-width: 1.9;
   }
 
-  .tool-btn.active-pin,
-  .tool-btn.active-opa,
   .tool-btn.active-mini,
   .tool-btn.active-theme {
     background: var(--accent);
     border-color: transparent;
     color: #111424;
+  }
+  .tool-btn.has-variants {
+    border-color: color-mix(in srgb, var(--accent) 52%, var(--border-soft));
+    color: var(--accent);
+  }
+  .tool-btn.is-disabled {
+    opacity: 0.34;
+    cursor: default;
+    pointer-events: none;
+    box-shadow: none;
+  }
+
+  /* Dải chọn Phong cách con (tự hiện khi chủ đề có >= 2 mẫu) */
+  .tp-variant-wrap {
+    margin-top: 7px;
+    padding: 7px 8px;
+    border-radius: 12px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .tp-variant-label {
+    font-size: 10.4px;
+    font-weight: 700;
+    color: var(--ink-soft);
+    letter-spacing: 0.2px;
+  }
+  .variant-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .variant-chip {
+    height: 25px;
+    padding: 0 9px;
+    border-radius: 99px;
+    background: var(--surface);
+    border: 1.3px solid var(--border-soft);
+    color: var(--ink-soft);
+    font-size: 10.6px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  }
+  .variant-chip:hover {
+    color: var(--ink);
+    transform: translateY(-0.5px);
+  }
+  .variant-chip.selected {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .variant-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
   }
   .tool-btn.win-close:hover {
     background: #ef4466;
@@ -2225,26 +2286,65 @@
     transform: scale(0.97);
   }
 
-  #fx-saved-note {
+#fx-saved-note {
     position: absolute;
+    top: 108px;
+    bottom: auto;
     left: 50%;
-    bottom: 14px;
-    z-index: 45;
-    transform: translate(-50%, 10px);
+    z-index: 95;
+    max-width: calc(100% - 28px);
+    transform: translate(-50%, -8px) scale(0.96);
     opacity: 0;
     pointer-events: none;
-    background: var(--ink);
-    color: var(--app-bg);
-    font-size: 11.5px;
+    background: var(--surface-strong);
+    color: var(--ink);
+    border: 1px solid color-mix(in srgb, var(--accent) 46%, var(--border-soft));
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    font-size: 11px;
     font-weight: 600;
-    padding: 6px 14px;
+    letter-spacing: 0.15px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 5px 12px;
     border-radius: 99px;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
-    transition: opacity 0.2s ease, transform 0.22s ease;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #fx-saved-note::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+  }
+  #fx-saved-note.is-success::before {
+    background: var(--log-green, #6af0bc);
+    box-shadow: 0 0 8px var(--log-green, #6af0bc);
+  }
+  #fx-saved-note.is-warn::before {
+    background: var(--log-amber, #ffe482);
+    box-shadow: 0 0 8px var(--log-amber, #ffe482);
+  }
+  #fx-saved-note.is-error::before {
+    background: var(--log-rose, #ff96b0);
+    box-shadow: 0 0 8px var(--log-rose, #ff96b0);
   }
   #fx-saved-note.show {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translate(-50%, 0) scale(1);
+  }
+  #app-shell.is-mini #fx-saved-note {
+    top: 76px;
+    padding: 4px 10px;
+    font-size: 10.5px;
   }
 
   /* ================= MODAL & TOAST ================= */
@@ -2341,27 +2441,7 @@
   }
 
   #toast {
-    position: fixed;
-    left: 50%;
-    bottom: 14px;
-    z-index: 70;
-    max-width: 88%;
-    background: var(--ink);
-    color: var(--app-bg);
-    font-size: 11.8px;
-    font-weight: 600;
-    padding: 7px 14px;
-    border-radius: 99px;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
-    text-align: center;
-    opacity: 0;
-    pointer-events: none;
-    transform: translate(-50%, 10px);
-    transition: opacity 0.22s ease, transform 0.24s ease;
-  }
-  #toast.show {
-    opacity: 1;
-    transform: translate(-50%, 0);
+    display: none !important;
   }
 
   /* ================= FULL-APP ETHEREAL CANVAS MASCOTS (OPACITY 1.00) ================= */
@@ -3208,11 +3288,18 @@
     }
   }
 </style>
+<link rel="stylesheet" href="chu_de/cung_hoang_dao/cu_giai.css" />
+<link rel="stylesheet" href="chu_de/nguyen_to/hoa.css" />
+<link rel="stylesheet" href="chu_de/nguyen_to/loi.css" />
+<link rel="stylesheet" href="chu_de/nguyen_to/thuy.css" />
+<link rel="stylesheet" href="chu_de/nguyen_to/nham.css" />
+<link rel="stylesheet" href="chu_de/nguyen_to/thao.css" />
 </head>
 <body>
 <div id="app-shell" data-pond="idle" data-running="false">
 
   <!-- ==================== FULL-APP ETHEREAL CANVAS MASCOTS (60FPS) ==================== -->
+  <canvas id="elemental-ambient-canvas" class="elemental-ambient-canvas" aria-hidden="true"></canvas>
   <canvas id="mascot-canvas" aria-hidden="true"></canvas>
 
   <!-- ==================== HERO HEADER & 6 DARK COZY POND SCENES ==================== -->
@@ -3424,6 +3511,36 @@
         <svg class="water-glint g3" viewBox="0 0 16 16"><path d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z" fill="#fff2bf" /></svg>
       </div>
 
+      <!-- ELEMENTAL PROCEDURAL HEADER DIORAMA CANVAS (60FPS — TỰ TẮT KHI KHÔNG DÙNG NGUYÊN TỐ) -->
+      <canvas id="elemental-header-canvas" class="elemental-header-canvas" aria-hidden="true"></canvas>
+
+      <!-- ELEMENTAL VISION CRESTS (HỎA, LÔI, THỦY) -->
+      <div class="theme-fx-layer fx-element-pyro">
+        <svg class="el-vision-crest" viewBox="0 0 48 48" fill="none">
+          <path d="M24 6 C29 14 36 19 36 28 C36 35 30.6 41 24 41 C17.4 41 12 35 12 28 C12 22 16 17 19 14 C18.5 18 20.5 20 22 20 C21 15 22 10 24 6 Z" stroke="#ffbe8e" stroke-width="2.0" fill="rgba(255,156,117,0.14)" />
+          <path d="M24 20 C27 24 29 27 29 31 C29 34 26.8 36.5 24 36.5 C21.2 36.5 19 34 19 31 C19 27.5 21.5 24.5 24 20 Z" fill="#ffe6a8" opacity="0.65" />
+        </svg>
+      </div>
+
+      <div class="theme-fx-layer fx-element-electro">
+        <svg class="el-vision-crest" viewBox="0 0 48 48" fill="none">
+          <circle cx="24" cy="24" r="16" stroke="#d4b8ff" stroke-width="1.7" stroke-dasharray="6 4" />
+          <path d="M26 9 L16 25 H24 L21 39 L33 22 H24.5 Z" stroke="#efe0ff" stroke-width="1.8" fill="rgba(196,156,255,0.20)" stroke-linejoin="round" />
+        </svg>
+      </div>
+
+      <div class="theme-fx-layer fx-element-geo">
+        <svg class="el-vision-crest" viewBox="0 0 48 48" fill="none">
+          <polygon points="24,6 39,24 24,42 9,24" stroke="#f5cc6c" stroke-width="1.9" fill="rgba(245,204,108,0.14)" />
+          <polygon points="24,14 32,24 24,34 16,24" stroke="#fff0b8" stroke-width="1.4" fill="rgba(255,232,162,0.20)" />
+        </svg>
+      </div>
+      <div class="theme-fx-layer fx-element-dendro">
+        <svg class="el-vision-crest" viewBox="0 0 48 48" fill="none">
+          <path d="M24 39 C14 34 11 23 16 14 C20 15 24 19 24 25 C24 19 28 15 32 14 C37 23 34 34 24 39 Z" stroke="#b6f492" stroke-width="1.9" fill="rgba(164,240,130,0.14)" />
+          <path d="M24 39 V21" stroke="#eefcb2" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+      </div>
       <!-- Animated Layered Water Waves -->
       <div class="pond-waves">
         <svg class="wave-track wave-back" viewBox="0 0 800 60" preserveAspectRatio="none">
@@ -3459,10 +3576,13 @@
     <div class="topbar">
       <div class="brand-wrap">
         <div class="brand-icon" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M18 4v10a5 5 0 0 1-10 0v-2" />
-            <path d="M8 12l-2.5 2.5" />
-            <circle cx="18" cy="4" r="1.5" fill="currentColor" />
+          <svg width="17" height="17" viewBox="0 0 256 256" fill="none">
+            <line x1="181" y1="16" x2="181" y2="48" stroke="currentColor" stroke-width="10" stroke-opacity="0.72" stroke-linecap="round" />
+            <polygon points="74,132 106,98 118,116 88,148" fill="currentColor" />
+            <path d="M88 148 L106 116 L106 146 C106 174 148 174 152 146 L152 162 C138 184 96 180 88 148 Z" fill="currentColor" fill-opacity="0.52" />
+            <path d="M181 42 C192 42 200 50 200 61 L200 144 C200 182 170 206 134 206 C102 206 82 186 76 164 L106 156 C110 170 120 178 134 178 C154 178 166 164 166 144 L166 61 C166 50 172 42 181 42 Z" fill="currentColor" />
+            <circle cx="181" cy="60" r="10" fill="#0f172a" fill-opacity="0.75" />
+            <path d="M124 44 L130 65 L151 71 L130 77 L124 98 L118 77 L97 71 L118 65 Z" fill="#fff2b2" />
           </svg>
         </div>
         <span class="brand-name">AUTO FISHING</span>
@@ -3479,24 +3599,17 @@
           </svg>
         </button>
 
+        <button id="btn-variant" class="tool-btn is-disabled" type="button" disabled aria-disabled="true" title="Chủ đề hiện tại chỉ có 1 phong cách" aria-label="Đổi phong cách chủ đề">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z" />
+            <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z" />
+          </svg>
+        </button>
+
         <button id="btn-update" class="tool-btn" type="button" title="Kiểm tra cập nhật" aria-label="Cập nhật">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12a9 9 0 1 1-2.64-6.36" />
             <polyline points="21 3 21 9 15 9" />
-          </svg>
-        </button>
-
-        <button id="btn-pin" class="tool-btn active-pin" type="button" title="Ghim trên cùng" aria-label="Ghim">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 17v5" />
-            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z" />
-          </svg>
-        </button>
-
-        <button id="btn-opa" class="tool-btn" type="button" title="Làm mờ cửa sổ" aria-label="Làm mờ">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 3v18" />
           </svg>
         </button>
 
@@ -3693,6 +3806,21 @@
             <button id="btn-open-theme-picker" class="theme-more-btn" type="button">✨ Chọn thêm</button>
           </div>
           <div id="tp-theme-grid" class="theme-grid"></div>
+          <div id="tp-variant-wrap" class="tp-variant-wrap hidden">
+            <div id="tp-variant-label" class="tp-variant-label">Phong cách chủ đề</div>
+            <div id="tp-variant-row" class="variant-row"></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="tp-section-label">Cửa sổ ứng dụng</div>
+          <button id="btn-pin" class="tp-toggle-row is-on" type="button" role="switch" aria-checked="true">
+            <span class="tp-toggle-info">
+              <span class="tp-toggle-title">Ghim cửa sổ luôn trên cùng</span>
+              <span id="tp-pin-desc" class="tp-toggle-desc">Đang bật: Cửa sổ luôn nổi trên game (áp dụng ngay)</span>
+            </span>
+            <span class="tp-switch" aria-hidden="true"></span>
+          </button>
         </div>
 
         <div class="tp-mascot-stack">
@@ -3857,6 +3985,11 @@
         <div id="thp-grid" class="thp-grid"></div>
       </div>
 
+      <div id="thp-variant-wrap" class="tp-variant-wrap hidden">
+        <div id="thp-variant-label" class="tp-variant-label">Phong cách chủ đề</div>
+        <div id="thp-variant-row" class="variant-row"></div>
+      </div>
+
       <div id="thp-pager" class="thp-pager">
         <button id="btn-theme-prev" class="pager-btn" type="button">‹ Trước</button>
         <span id="theme-page-info" class="pager-info">Trang 1 / 2</span>
@@ -3953,11 +4086,13 @@
 <!-- Lõi chạy vật lý & Hiệu ứng giao diện -->
 <script src="core/mascot_engine.js"></script>
 <script src="core/dopamine_fx.js"></script>
+<script src="core/elemental_scene_engine.js"></script>
 
 <!-- ==================== FX, THEME & FARM LOG PERSISTENCE SCRIPT ==================== -->
 <script id="fx">
 (function () {
   var THEME_KEY = "af_ui_theme_v26";
+  var VARIANT_MAP_KEY = "af_ui_theme_variants_v26";
   var LOG_KEY = "af_ui_logstyle_v26";
   var MASCOTS_KEY = "af_ui_mascots_v26";
   var MASCOT_ID_KEY = "af_ui_mascot_id_v26";
@@ -3997,6 +4132,13 @@
   var heroHeader = document.querySelector(".hero-header");
   var panel = document.getElementById("theme-panel");
   var btnTheme = document.getElementById("btn-theme");
+  var btnVariant = document.getElementById("btn-variant");
+  var tpVariantWrap = document.getElementById("tp-variant-wrap");
+  var tpVariantLabel = document.getElementById("tp-variant-label");
+  var tpVariantRow = document.getElementById("tp-variant-row");
+  var thpVariantWrap = document.getElementById("thp-variant-wrap");
+  var thpVariantLabel = document.getElementById("thp-variant-label");
+  var thpVariantRow = document.getElementById("thp-variant-row");
   var btnX = document.getElementById("tp-btn-x");
   var btnCancel = document.getElementById("tp-btn-cancel");
   var btnSave = document.getElementById("tp-btn-save");
@@ -4088,17 +4230,116 @@
   var draftFilter = activeFilter;
   var currentPage = 1;
 
+  function readVariantMap() {
+    try {
+      var raw = localStorage.getItem(VARIANT_MAP_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") return parsed;
+      }
+    } catch (e) {}
+    return {};
+  }
+
+  function cloneMap(obj) {
+    var out = {};
+    if (!obj) return out;
+    var keys = Object.keys(obj);
+    for (var i = 0; i < keys.length; i++) out[keys[i]] = obj[keys[i]];
+    return out;
+  }
+
+  function writeVariantMap(mapObj) {
+    try {
+      localStorage.setItem(VARIANT_MAP_KEY, JSON.stringify(mapObj || {}));
+    } catch (e) {}
+  }
+
+  function resolveVariantFor(themeId, mapObj) {
+    if (!ThemeReg || typeof ThemeReg.getVariants !== "function") return "";
+    var list = ThemeReg.getVariants(themeId);
+    if (!list.length) return "";
+    var picked = mapObj && mapObj[themeId];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === picked) return picked;
+    }
+    return list[0].id;
+  }
+
+  function syncTopbarVariantBtn(themeId, variantId) {
+    if (!btnVariant) return;
+    var hasMulti = !!(ThemeReg && typeof ThemeReg.hasMultipleVariants === "function" && ThemeReg.hasMultipleVariants(themeId));
+    btnVariant.disabled = !hasMulti;
+    btnVariant.setAttribute("aria-disabled", hasMulti ? "false" : "true");
+    btnVariant.classList.toggle("is-disabled", !hasMulti);
+    btnVariant.classList.toggle("has-variants", hasMulti);
+    if (!hasMulti) {
+      btnVariant.title = "Chủ đề hiện tại chỉ có 1 phong cách";
+      return;
+    }
+    var list = ThemeReg.getVariants(themeId);
+    var curName = variantId;
+    var curIdx = 0;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === variantId) { curName = list[i].name; curIdx = i; break; }
+    }
+    btnVariant.title = "Đổi phong cách (" + (curIdx + 1) + "/" + list.length + ": " + curName + ")";
+  }
+
+  function renderVariantStrip(wrapEl, labelEl, rowEl, themeId, mapObj, attrName) {
+    if (!wrapEl || !rowEl) return;
+    var list = (ThemeReg && typeof ThemeReg.getVariants === "function") ? ThemeReg.getVariants(themeId) : [];
+    if (list.length < 2) {
+      wrapEl.classList.add("hidden");
+      rowEl.innerHTML = "";
+      return;
+    }
+    var curVar = resolveVariantFor(themeId, mapObj);
+    var tObj = ThemeReg.get(themeId);
+    if (labelEl) {
+      labelEl.textContent = "Phong cách · " + (tObj ? tObj.name : themeId) + " (" + list.length + " mẫu)";
+    }
+    rowEl.innerHTML = "";
+    for (var i = 0; i < list.length; i++) {
+      var v = list[i];
+      var chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "variant-chip" + (v.id === curVar ? " selected" : "");
+      chip.setAttribute(attrName, v.id);
+
+      var dot = document.createElement("span");
+      dot.className = "variant-dot";
+      if (v.swatch) dot.style.background = v.swatch;
+
+      var txt = document.createElement("span");
+      txt.textContent = v.name;
+
+      chip.appendChild(dot);
+      chip.appendChild(txt);
+      rowEl.appendChild(chip);
+    }
+    wrapEl.classList.remove("hidden");
+  }
+
+  var savedVariants = readVariantMap();
+  var draftVariants = cloneMap(savedVariants);
+  var popupDraftVariants = cloneMap(savedVariants);
+
   var activeThemeFilter = safeRead(THEME_FILTER_KEY, "all", VALID_THEME_FILTERS);
   var themePage = 1;
   var popupDraftTheme = savedTheme;
   var popupReturnTheme = savedTheme;
 
-  function applyVisuals(theme, logStyle, mascotsOn, mascotId, mascotTint) {
+  function applyVisuals(theme, logStyle, mascotsOn, mascotId, mascotTint, variantMap) {
+    var vId = resolveVariantFor(theme, variantMap || savedVariants);
     root.setAttribute("data-theme", theme);
+    if (vId) root.setAttribute("data-theme-variant", vId);
+    else root.removeAttribute("data-theme-variant");
     root.setAttribute("data-logstyle", logStyle);
     root.setAttribute("data-mascots", mascotsOn ? "on" : "off");
     root.setAttribute("data-mascot-id", mascotId || "auto");
     root.setAttribute("data-mascot-tint", mascotTint ? "theme" : "original");
+    syncTopbarVariantBtn(theme, vId);
   }
 
   /* ==================== THEME CARDS & POPUP PICKER ==================== */
@@ -4237,6 +4478,8 @@
       thpGrid.appendChild(card);
     }
 
+    renderVariantStrip(thpVariantWrap, thpVariantLabel, thpVariantRow, popupDraftTheme, popupDraftVariants, "data-popup-variant");
+
     /* 3. Thanh chuyển trang */
     if (thpPager) {
       thpPager.classList.toggle("hidden", totalPages <= 1);
@@ -4258,6 +4501,7 @@
     }
     popupReturnTheme = draftTheme;
     popupDraftTheme = draftTheme;
+    popupDraftVariants = cloneMap(draftVariants);
     jumpToThemePage(popupDraftTheme);
     renderThemePickerModal();
     themeBackdrop.classList.add("open");
@@ -4267,7 +4511,7 @@
   function closeThemePicker(revert) {
     if (!themeBackdrop || !themeBackdrop.classList.contains("open")) return;
     if (revert) {
-      applyVisuals(popupReturnTheme, draftLog, draftMascots, draftMascotId, draftMascotTint);
+      applyVisuals(popupReturnTheme, draftLog, draftMascots, draftMascotId, draftMascotTint, draftVariants);
     }
     themeBackdrop.classList.remove("open");
     themeBackdrop.setAttribute("aria-hidden", "true");
@@ -4375,6 +4619,7 @@
 
   function syncPanelSelection() {
     renderQuickThemes();
+    renderVariantStrip(tpVariantWrap, tpVariantLabel, tpVariantRow, draftTheme, draftVariants, "data-pick-variant");
     var lBtns = panel.querySelectorAll("[data-pick-log]");
     for (var j = 0; j < lBtns.length; j++) {
       lBtns[j].classList.toggle("selected", lBtns[j].getAttribute("data-pick-log") === draftLog);
@@ -4408,6 +4653,7 @@
     draftMascots = savedMascots;
     draftMascotId = savedMascotId;
     draftMascotTint = savedMascotTint;
+    draftVariants = cloneMap(savedVariants);
     jumpToSelectedPetPage();
     syncPanelSelection();
     panel.classList.add("open");
@@ -4429,16 +4675,27 @@
     btnTheme.classList.remove("active-theme");
   }
 
-  var noteTimer = null;
-  function flashSavedNote(text) {
-    if (!savedNote) return;
-    savedNote.textContent = text || "Đã lưu giao diện";
+  var appToastTimer = null;
+  function showAppToast(text, kind, durationMs) {
+    if (!savedNote || !text) return;
+    savedNote.textContent = String(text);
+    savedNote.classList.remove("is-success", "is-warn", "is-error");
+    if (kind === "success" || kind === "warn" || kind === "error") {
+      savedNote.classList.add("is-" + kind);
+    }
+    savedNote.classList.remove("show");
+    void savedNote.offsetWidth;
     savedNote.classList.add("show");
-    clearTimeout(noteTimer);
-    noteTimer = setTimeout(function () {
+    clearTimeout(appToastTimer);
+    appToastTimer = setTimeout(function () {
       savedNote.classList.remove("show");
-    }, 1800);
+    }, durationMs || 1800);
   }
+
+  function flashSavedNote(text, kind) {
+    showAppToast(text, kind, 1800);
+  }
+  window.showAppToast = showAppToast;
 
   applyVisuals(savedTheme, savedLog, savedMascots, savedMascotId, savedMascotTint);
   renderQuickThemes();
@@ -4447,6 +4704,28 @@
     btnTheme.addEventListener("click", function () {
       if (panel.classList.contains("open")) closePanel(true);
       else openPanel();
+    });
+  }
+
+  if (btnVariant) {
+    btnVariant.addEventListener("click", function () {
+      var activeId = panel.classList.contains("open") ? draftTheme : savedTheme;
+      if (!ThemeReg || !ThemeReg.hasMultipleVariants(activeId)) return;
+      var list = ThemeReg.getVariants(activeId);
+      var mapRef = panel.classList.contains("open") ? draftVariants : savedVariants;
+      var curVar = resolveVariantFor(activeId, mapRef);
+      var idx = 0;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === curVar) { idx = i; break; }
+      }
+      var next = list[(idx + 1) % list.length];
+      savedVariants[activeId] = next.id;
+      draftVariants[activeId] = next.id;
+      writeVariantMap(savedVariants);
+      applyVisuals(activeId, draftLog, draftMascots, draftMascotId, draftMascotTint, savedVariants);
+      if (panel.classList.contains("open")) syncPanelSelection();
+      var tObj = ThemeReg.get(activeId);
+      flashSavedNote((tObj ? tObj.name : activeId) + " · " + next.name + " (" + (((idx + 1) % list.length) + 1) + "/" + list.length + ")");
     });
   }
 
@@ -4477,7 +4756,14 @@
     var themeBtn = e.target.closest("[data-pick-theme]");
     if (themeBtn) {
       draftTheme = themeBtn.getAttribute("data-pick-theme");
-      applyVisuals(draftTheme, draftLog, draftMascots, draftMascotId, draftMascotTint);
+      applyVisuals(draftTheme, draftLog, draftMascots, draftMascotId, draftMascotTint, draftVariants);
+      syncPanelSelection();
+      return;
+    }
+    var varBtn = e.target.closest("[data-pick-variant]");
+    if (varBtn) {
+      draftVariants[draftTheme] = varBtn.getAttribute("data-pick-variant") || "";
+      applyVisuals(draftTheme, draftLog, draftMascots, draftMascotId, draftMascotTint, draftVariants);
       syncPanelSelection();
       return;
     }
@@ -4528,7 +4814,14 @@
       var tBtn = e.target.closest("[data-popup-theme]");
       if (tBtn) {
         popupDraftTheme = tBtn.getAttribute("data-popup-theme") || savedTheme;
-        applyVisuals(popupDraftTheme, draftLog, draftMascots, draftMascotId, draftMascotTint);
+        applyVisuals(popupDraftTheme, draftLog, draftMascots, draftMascotId, draftMascotTint, popupDraftVariants);
+        renderThemePickerModal();
+        return;
+      }
+      var pvBtn = e.target.closest("[data-popup-variant]");
+      if (pvBtn) {
+        popupDraftVariants[popupDraftTheme] = pvBtn.getAttribute("data-popup-variant") || "";
+        applyVisuals(popupDraftTheme, draftLog, draftMascots, draftMascotId, draftMascotTint, popupDraftVariants);
         renderThemePickerModal();
         return;
       }
@@ -4554,8 +4847,11 @@
     thpBtnSave.addEventListener("click", function () {
       savedTheme = popupDraftTheme;
       draftTheme = popupDraftTheme;
+      savedVariants = cloneMap(popupDraftVariants);
+      draftVariants = cloneMap(popupDraftVariants);
       safeWrite(THEME_KEY, savedTheme);
-      applyVisuals(savedTheme, draftLog, draftMascots, draftMascotId, draftMascotTint);
+      writeVariantMap(savedVariants);
+      applyVisuals(savedTheme, draftLog, draftMascots, draftMascotId, draftMascotTint, savedVariants);
       syncPrefsToPython(savedTheme, null, null, null, null, null);
       closeThemePicker(false);
       syncPanelSelection();
@@ -4617,8 +4913,10 @@
       savedMascots = draftMascots;
       savedMascotId = draftMascotId;
       savedMascotTint = draftMascotTint;
+      savedVariants = cloneMap(draftVariants);
 
       safeWrite(THEME_KEY, savedTheme);
+      writeVariantMap(savedVariants);
       safeWrite(LOG_KEY, savedLog);
       safeWrite(MASCOTS_KEY, savedMascots ? "1" : "0");
       safeWrite(MASCOT_ID_KEY, savedMascotId);
@@ -4798,7 +5096,6 @@
 
     btnUpdate: document.getElementById("btn-update"),
     btnPin: document.getElementById("btn-pin"),
-    btnOpa: document.getElementById("btn-opa"),
     btnMini: document.getElementById("btn-mini"),
     btnWinMin: document.getElementById("btn-win-min"),
     btnWinClose: document.getElementById("btn-win-close"),
@@ -4894,15 +5191,11 @@
   }
 
   /* ==================== TOAST & MODAL ==================== */
-  var toastTimer = null;
-  function showToast(msg) {
-    if (!msg || !el.toast) return;
-    el.toast.textContent = String(msg);
-    el.toast.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () {
-      el.toast.classList.remove("show");
-    }, 3000);
+  function showToast(msg, kind) {
+    if (!msg) return;
+    if (typeof window.showAppToast === "function") {
+      window.showAppToast(String(msg), kind, 2400);
+    }
   }
 
   var modalResolver = null;
@@ -5116,9 +5409,17 @@
   }
 
   function renderWindowFlags() {
-    el.btnPin.classList.toggle("active-pin", !!appState.is_topmost);
-    el.btnOpa.classList.toggle("active-opa", !!appState.is_transparent);
-    el.btnMini.classList.toggle("active-mini", !!appState.is_mini);
+    if (el.btnPin) {
+      el.btnPin.classList.toggle("is-on", !!appState.is_topmost);
+      el.btnPin.setAttribute("aria-checked", appState.is_topmost ? "true" : "false");
+    }
+    var pinDesc = document.getElementById("tp-pin-desc");
+    if (pinDesc) {
+      pinDesc.textContent = appState.is_topmost
+        ? "Đang bật: Cửa sổ luôn nổi trên game (áp dụng ngay)"
+        : "Đang tắt: Cho phép cửa sổ khác che lên (áp dụng ngay)";
+    }
+    if (el.btnMini) el.btnMini.classList.toggle("active-mini", !!appState.is_mini);
     el.shell.classList.toggle("is-mini", !!appState.is_mini);
 
     var mini = !!appState.is_mini;
@@ -5382,8 +5683,7 @@
 
   /* ==================== EVENT BINDINGS ==================== */
   el.btnUpdate.addEventListener("click", handleUpdateClick);
-  el.btnPin.addEventListener("click", toggleTopmost);
-  el.btnOpa.addEventListener("click", toggleTransparent);
+  if (el.btnPin) el.btnPin.addEventListener("click", toggleTopmost);
   el.btnMini.addEventListener("click", toggleMiniMode);
   el.btnWinMin.addEventListener("click", function () { callApi("minimize_window"); });
   el.btnWinClose.addEventListener("click", function () { callApi("close_window"); });

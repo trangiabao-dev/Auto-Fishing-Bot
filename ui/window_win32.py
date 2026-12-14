@@ -2,6 +2,7 @@
 
 import ctypes
 from ctypes import wintypes
+import os
 from typing import Optional
 
 _HWND_TOPMOST = -1
@@ -114,5 +115,65 @@ def set_window_opacity(hwnd: int, alpha: float) -> bool:
             _LWA_ALPHA,
         )
         return bool(ok)
+    except Exception:
+        return False
+
+
+def set_app_user_model_id(app_id: str = "AutoFishingBot.Pro.v2.6") -> None:
+    """Separates this process from the default Python taskbar icon on Windows."""
+    if not hasattr(ctypes, "windll"):
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+    except Exception:
+        pass
+
+
+def set_window_icon(hwnd: int, icon_path: str) -> bool:
+    """Sets big (Taskbar/Alt+Tab) and small (Titlebar) Win32 icons with 64-bit safe ctypes."""
+    if not hwnd or not icon_path or not os.path.isfile(icon_path) or not hasattr(ctypes, "windll"):
+        return False
+    try:
+        user32 = ctypes.windll.user32
+
+        user32.LoadImageW.argtypes = [
+            wintypes.HINSTANCE,
+            wintypes.LPCWSTR,
+            wintypes.UINT,
+            ctypes.c_int,
+            ctypes.c_int,
+            wintypes.UINT,
+        ]
+        user32.LoadImageW.restype = wintypes.HANDLE
+
+        user32.SendMessageW.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+
+        image_icon = 1
+        lr_loadfromfile = 0x0010
+        wm_seticon = 0x0080
+        icon_small = 0
+        icon_big = 1
+        sm_cxicon, sm_cyicon = 11, 12
+        sm_cxsmicon, sm_cysmicon = 49, 50
+
+        big_w = user32.GetSystemMetrics(sm_cxicon) or 32
+        big_h = user32.GetSystemMetrics(sm_cyicon) or 32
+        sm_w = user32.GetSystemMetrics(sm_cxsmicon) or 16
+        sm_h = user32.GetSystemMetrics(sm_cysmicon) or 16
+
+        hicon_big = user32.LoadImageW(None, icon_path, image_icon, big_w, big_h, lr_loadfromfile)
+        hicon_small = user32.LoadImageW(None, icon_path, image_icon, sm_w, sm_h, lr_loadfromfile)
+
+        if hicon_big:
+            user32.SendMessageW(hwnd, wm_seticon, icon_big, hicon_big)
+        if hicon_small:
+            user32.SendMessageW(hwnd, wm_seticon, icon_small, hicon_small)
+        return bool(hicon_big or hicon_small)
     except Exception:
         return False

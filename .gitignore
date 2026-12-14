@@ -12,6 +12,7 @@ dist/
 diagnostics/
 telemetry/
 corpus/
+debug_hut_ca/
 logs/
 *.log
 *.tmp
@@ -41,12 +42,12 @@ head_roi_test.png
 region_matched.png
 debug_*.png
 scratch_*.png
+assets/anh_man_hinh_bot_thay.png
 
 # Local AI Agent instructions & private updater token (not committed to git)
 AGENTS.md
+HANDOFF.md
 config/updater_state.json
 
 .webview2_cache/
-dist/
-build/
-__pycache__/
+graphify-out/

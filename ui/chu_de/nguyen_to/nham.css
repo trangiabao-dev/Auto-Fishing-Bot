@@ -1,0 +1,69 @@
+/* ================= CHỦ ĐỀ NGUYÊN TỐ NHAM: TUYỆT VÂN GIÁN ================= */
+
+[data-theme="element_geo"] {
+  --app-bg: #171518;
+  --app-bg-grad: linear-gradient(180deg, #211d20 0%, #181519 52%, #121013 100%);
+  --hero-sky: linear-gradient(166deg, #231e26 0%, #4b3b30 48%, #886a42 82%, #cfa45e 100%);
+  --wave-back: rgba(218, 174, 86, 0.24);
+  --wave-front: rgba(246, 208, 118, 0.24);
+  --wave-sheen: rgba(255, 244, 206, 0.68);
+
+  --surface: rgba(39, 34, 37, 0.78);
+  --surface-strong: rgba(54, 47, 49, 0.92);
+  --surface-soft: rgba(26, 23, 26, 0.76);
+  --border-soft: rgba(245, 204, 122, 0.20);
+  --shadow-card: 0 6px 22px rgba(10, 8, 6, 0.44), inset 0 1px 0 rgba(255, 232, 178, 0.10);
+  --shadow-pill: 0 2px 10px rgba(10, 8, 6, 0.34);
+
+  --ink: #fdf7ec;
+  --ink-soft: #d9cebc;
+  --ink-muted: #a49782;
+  --accent: #f5cc6c;
+  --accent-soft: rgba(245, 204, 108, 0.19);
+  --accent-farm: #62e6ae;
+  --accent-farm-soft: rgba(98, 230, 174, 0.18);
+
+  --brand-grad: linear-gradient(135deg, #dfa53e, #b57822);
+  --btn-start-grad: linear-gradient(135deg, #28cf96, #14a474);
+  --btn-stop-grad: linear-gradient(135deg, #ff6888, #df3c62);
+  --btn-idle-bg: rgba(224, 204, 168, 0.14);
+  --btn-idle-ink: #bdb09a;
+
+  --scroll-thumb: rgba(236, 202, 134, 0.32);
+
+  --log-blue: #86deff;
+  --log-blue-bg: rgba(134, 222, 255, 0.15);
+  --log-amber: #ffdc80;
+  --log-amber-bg: rgba(255, 220, 128, 0.16);
+  --log-green: #6aeeb8;
+  --log-green-bg: rgba(106, 238, 184, 0.15);
+  --log-purple: #dcc0ff;
+  --log-purple-bg: rgba(208, 172, 255, 0.16);
+  --log-rose: #ff96aa;
+  --log-rose-bg: rgba(255, 136, 158, 0.16);
+
+  --fx-cta-glow: rgba(242, 198, 96, 0.28);
+  --fx-cta-glow-strong: rgba(255, 218, 120, 0.54);
+  --fx-flash: rgba(245, 204, 108, 0.38);
+  --fx-combo: #fff3aa;
+}
+
+[data-theme="element_geo"] .fx-element-geo {
+  display: block;
+}
+
+.swatch-element-geo {
+  background: linear-gradient(135deg, #272124 0%, #886a42 54%, #f5cc6c 84%, #fff4c4 100%);
+}
+
+[data-theme="element_geo"] .card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(120px 44px at 50% 0%, rgba(245, 204, 108, 0.11), transparent 72%),
+    linear-gradient(135deg, rgba(245, 204, 108, 0.24) 0 1px, transparent 1px 100%) top left / 14px 14px no-repeat,
+    linear-gradient(315deg, rgba(245, 204, 108, 0.18) 0 1px, transparent 1px 100%) bottom right / 14px 14px no-repeat;
+}

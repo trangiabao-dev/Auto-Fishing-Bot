@@ -242,3 +242,127 @@ class TestRealScreenshots:
         zoom = [p for p in self._all() if "ZoomCanCanh" in p][0]
         hit_ = locator.locate(cv2.imread(zoom))
         assert hit_ is not None and hit_.scale > 1.8   # the old locator's table ended at 1.25
+
+
+def _hsv_to_bgr(h: int, s: int, v: int):
+    px = np.uint8([[[h, s, v]]])
+    bgr = cv2.cvtColor(px, cv2.COLOR_HSV2BGR)[0, 0]
+    return tuple(int(c) for c in bgr)
+
+
+class TestOceanAndCouplePlate:
+    def test_expanded_hsv_ranges_for_ocean_green_and_couple_cyan(self):
+        from core.plate_locator import HSV_LO, HSV_HI, HSV_CYAN_LO, HSV_CYAN_HI, couple_plate_mask
+
+        assert HSV_LO == (48, 120, 105)
+        assert HSV_HI == (83, 255, 255)
+        assert HSV_CYAN_LO == (84, 100, 125)
+        assert HSV_CYAN_HI == (106, 255, 255)
+
+        for hsv in ((81, 128, 170), (49, 125, 130)):
+            patch = np.full((12, 12, 3), _hsv_to_bgr(*hsv), dtype=np.uint8)
+            assert hue_mask(patch).all(), f"HSV {hsv} should be kept by expanded hue_mask"
+
+        cyan_patch = np.full((12, 12, 3), _hsv_to_bgr(86, 108, 145), dtype=np.uint8)
+        assert couple_plate_mask(cyan_patch).all()
+
+    def test_couple_pill_mask_isolates_cyan_text_in_purple_pill_on_cyan_ocean(self, tmp_path):
+        from core.plate_locator import couple_pill_mask
+
+        pill_bgr = _hsv_to_bgr(145, 165, 195)
+        cyan_bgr = _hsv_to_bgr(94, 195, 240)
+        ocean_bgr = _hsv_to_bgr(96, 170, 195)
+
+        tpl = np.full((52, 180, 3), pill_bgr, dtype=np.uint8)
+        cv2.putText(tpl, "Teffiny", (20, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.85, cyan_bgr, 2, cv2.LINE_AA)
+        tpl_path = tmp_path / "couple_ocean.png"
+        cv2.imwrite(str(tpl_path), tpl)
+
+        ocean = np.full((1080, 1920, 3), ocean_bgr, dtype=np.uint8)
+        # Bright cyan wave streaks across ocean
+        for y in range(120, 900, 60):
+            cv2.line(ocean, (40, y), (450, y), _hsv_to_bgr(95, 185, 235), 4)
+        ocean[460:460 + tpl.shape[0], 880:880 + tpl.shape[1]] = tpl
+
+        m = couple_pill_mask(ocean)
+        assert not m[:300, :500].any(), "Ocean cyan pixels far from purple pill must be masked out"
+        assert m[470:505, 895:1045].any(), "Cyan text inside purple pill must be preserved"
+
+        hit_ = PlateLocator(str(tpl_path), min_score=0.55).locate(ocean)
+        assert hit_ is not None
+        assert abs(hit_.plate.x - 880) <= 10
+        assert abs(hit_.plate.y - 460) <= 10
+
+    def test_max_blobs_24_and_rejects_horizontal_ocean_wave_streaks(self):
+        loc = PlateLocator("AUTO", min_score=0.55)
+        assert loc._max_blobs == 24
+
+        frame = np.full((1080, 1920, 3), (120, 90, 50), dtype=np.uint8)
+        wave_bgr = _hsv_to_bgr(68, 160, 170)
+        for i in range(20):
+            y = 80 + i * 22
+            x = 400 + (i % 4) * 300
+            cv2.rectangle(frame, (x, y), (x + 260, y + 7), wave_bgr, -1)
+
+        plate = render_plate("columbinaa", 1.0)
+        frame[480:480 + plate.shape[0], 900:900 + plate.shape[1]] = plate
+
+        cands = loc.candidates(frame)
+        assert len(cands) == 1
+        assert abs(cands[0].plate.x - 900) <= 25
+
+
+class TestAutoAntiHijackAndSelfOcclusion:
+    def test_exclude_rects_masks_out_bot_overlay_window(self):
+        frame = np.full((1080, 1920, 3), (80, 60, 40), dtype=np.uint8)
+        fake_bot_plate = render_plate("AutoFishing", 1.0)
+        frame[140:140 + fake_bot_plate.shape[0], 120:120 + fake_bot_plate.shape[1]] = fake_bot_plate
+
+        real_plate = render_plate("columbinaa", 1.0)
+        frame[500:500 + real_plate.shape[0], 900:900 + real_plate.shape[1]] = real_plate
+
+        cands = PlateLocator("AUTO", min_score=0.55).candidates(
+            frame,
+            exclude_rects=[Rect(10, 10, 510, 540)],
+        )
+        assert len(cands) == 1
+        assert abs(cands[0].plate.x - 900) <= 25
+
+    def test_auto_mode_rejects_solid_green_buttons_and_diagonal_weapons(self):
+        frame = np.full((1080, 1920, 3), (80, 60, 40), dtype=np.uint8)
+        # 1. Solid green UI button (fill > 0.85, like 'Choi')
+        frame[420:464, 920:1002] = (0, 230, 80)
+        # 2. Diagonal jade sword behind character
+        cv2.line(frame, (730, 612), (880, 582), _hsv_to_bgr(80, 145, 160), 9)
+        # 3. Genuine horizontal name plate
+        real_plate = render_plate("columbinaa", 1.0)
+        frame[520:520 + real_plate.shape[0], 900:900 + real_plate.shape[1]] = real_plate
+
+        cands = PlateLocator("AUTO", min_score=0.55).candidates(frame)
+        assert len(cands) == 1
+        assert abs(cands[0].plate.y - 520) <= 25
+
+    def test_auto_tracker_never_hijacks_to_off_center_stranger_or_pet_when_occluded(self):
+        clock = Clock()
+        tr = PlateTracker(PlateLocator("AUTO", min_score=0.55), center_corridor=150.0, clock=clock)
+
+        # Frame 1: main player centered at x=900..1080
+        f1 = np.full((1080, 1920, 3), (80, 60, 40), dtype=np.uint8)
+        main_plate = render_plate("Teffiny", 1.0)
+        f1[520:520 + main_plate.shape[0], 900:900 + main_plate.shape[1]] = main_plate
+        r1 = tr.update(f1)
+        assert r1.state == "TRACKING" and r1.hit is not None
+
+        # Frame 2 (global search after >1s occlusion): only off-center stranger & pets remain
+        clock.t += 1.5
+        f2 = np.full((1080, 1920, 3), (80, 60, 40), dtype=np.uint8)
+        stranger = render_plate("columbinaa", 1.0)
+        pet_l = render_plate("BeTrang", 0.8)
+        pet_r = render_plate("BeTrang", 0.8)
+        f2[414:414 + stranger.shape[0], 528:528 + stranger.shape[1]] = stranger
+        f2[490:490 + pet_l.shape[0], 695:695 + pet_l.shape[1]] = pet_l
+        f2[550:550 + pet_r.shape[0], 1150:1150 + pet_r.shape[1]] = pet_r
+
+        r2 = tr.update(f2)
+        assert r2.state == "LOST"
+        assert r2.hit == r1.hit

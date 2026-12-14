@@ -3,9 +3,9 @@
     "b1_quang_can": "assets/B1_QuangCan",
     "b2_giat_can": "assets/B2_DangCau",
     "b2_cham_than": "assets/B2_DangCau/dau_cham_than",
-    "b2_vat_neo": "AUTO",
+    "b2_vat_neo": "assets/B2_DangCau/vat_neo_ten/archive/columbinaa.png",
     "b3_bao_quan": "assets/B3_BaoQuan",
-    "b2_ten_nhan_vat": "AUTO",
+    "b2_ten_nhan_vat": "assets/B2_DangCau/vat_neo_ten/archive/columbinaa.png",
     "b4_sua_can_title": "assets/B4_SuaCan/title",
     "b4_sua_can_btn": "assets/B4_SuaCan/button",
     "b4_hoan_thanh_title": "assets/B4_SuaCan/title_hoan_thanh",
@@ -57,23 +57,23 @@
     "confirm_window_s": 0.8
   },
   "fishing": {
-    "selected_character": "__AUTO__",
+    "selected_character": "columbinaa.png",
     "character_locked": true,
     "control_mode": "pc_keyboard"
   },
   "ui": {
-    "theme": "moon_smoke",
-    "logstyle": "editorial",
+    "theme": "element_pyro",
+    "logstyle": "dot",
     "farm_log_hidden": true,
     "mascots": true,
     "mascot_id": "hoa_tinh_linh",
-    "mascot_tint": false,
+    "mascot_tint": true,
     "face_config": {
       "activeSlot": "custom_1",
       "slots": {
         "custom_1": {
           "name": "Tùy chỉnh 1",
-          "style": "auto",
+          "style": "mochi",
           "map": {
             "normal": "normal",
             "affection": "happy",

@@ -1,4 +1,4 @@
-/* ================= DOPAMINE UI MICRO-ANIMATIONS ================= */
+/* ================= DOPAMINE UI MICRO-ANIMATIONS & ELEMENTAL FX ================= */
 
 .card {
   position: relative;
@@ -12,8 +12,8 @@
   border-radius: inherit;
   padding: 1px;
   background: radial-gradient(
-    140px circle at var(--mx, -200px) var(--my, -200px),
-    color-mix(in srgb, var(--accent) 42%, transparent),
+    145px circle at var(--mx, -200px) var(--my, -200px),
+    color-mix(in srgb, var(--accent) 46%, transparent),
     transparent 70%
   );
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -28,22 +28,107 @@
   opacity: 1;
 }
 
+/* Canvas tiểu cảnh Header & hạt nguyên tố phần dưới (0% CPU khi không dùng Nguyên Tố) */
+.elemental-header-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: none;
+  pointer-events: none;
+}
+
+.elemental-ambient-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 12;
+  display: none;
+  pointer-events: none;
+}
+
+/* Huy hiệu Vision mảnh trên góc Header (tự thu gọn trong Mini Mode) */
+.el-vision-crest {
+  position: absolute;
+  right: 12px;
+  top: 34px;
+  width: 44px;
+  height: 44px;
+  opacity: 0.22;
+  pointer-events: none;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 55%, transparent));
+  will-change: transform, opacity;
+  animation: elCrestFloat 6.4s ease-in-out infinite;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+
+#app-shell.is-mini .el-vision-crest {
+  top: 28px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  opacity: 0.16;
+}
+
+@keyframes elCrestFloat {
+  0%, 100% { transform: translateY(0px) scale(0.97); opacity: 0.18; }
+  50% { transform: translateY(-3px) scale(1.04); opacity: 0.30; }
+}
+
+/* Ánh sáng thở nút Bắt đầu ăn theo biến màu từng chủ đề */
 .cta-start-ready {
   animation: ctaBreathGlow 3.0s ease-in-out infinite;
 }
 
 @keyframes ctaBreathGlow {
-  0%, 100% { box-shadow: 0 4px 12px rgba(20, 165, 115, 0.26); }
-  50% { box-shadow: 0 4px 20px rgba(39, 211, 155, 0.52); }
+  0%, 100% { box-shadow: 0 4px 12px var(--fx-cta-glow, rgba(20, 165, 115, 0.26)); }
+  50% { box-shadow: 0 4px 20px var(--fx-cta-glow-strong, rgba(39, 211, 155, 0.52)); }
+}
+
+/* Micro-ripple nhẹ khi bấm nút CTA */
+.cta-btn .btn-ripple {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.34);
+  transform: scale(0);
+  animation: btnRippleFx 0.46s ease-out forwards;
+}
+
+@keyframes btnRippleFx {
+  to { transform: scale(2.8); opacity: 0; }
+}
+
+/* Nhịp quét sáng Vision khi đổi chủ đề */
+.hero-header.theme-resonance::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(
+    108deg,
+    transparent 12%,
+    color-mix(in srgb, var(--accent) 42%, rgba(255, 255, 255, 0.22)) 48%,
+    transparent 84%
+  );
+  animation: visionSweep 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes visionSweep {
+  0% { transform: translateX(-105%); opacity: 0.95; }
+  100% { transform: translateX(105%); opacity: 0; }
 }
 
 .hero-header.catch-flash::after {
   content: "";
   position: absolute;
   inset: 0;
+  z-index: 6;
   background: radial-gradient(
     circle at 78% 72%,
-    color-mix(in srgb, var(--accent) 34%, transparent) 0%,
+    var(--fx-flash, color-mix(in srgb, var(--accent) 34%, transparent)) 0%,
     transparent 65%
   );
   pointer-events: none;
@@ -51,27 +136,34 @@
 }
 
 @keyframes catchFlashWave {
-  0% { opacity: 0.9; transform: scale(0.85); }
+  0% { opacity: 0.92; transform: scale(0.85); }
   100% { opacity: 0; transform: scale(1.25); }
 }
 
 .dopamine-float {
   position: absolute;
   right: 18px;
-  top: 46px;
+  top: 44px;
   z-index: 40;
   pointer-events: none;
   font-size: 11.5px;
   font-weight: 800;
   color: var(--accent);
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.62);
   animation: dopamineRise 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .dopamine-float.is-combo {
-  color: #ffe27a;
-  font-size: 12.5px;
-  text-shadow: 0 0 12px rgba(255, 216, 102, 0.85);
+  color: var(--fx-combo, #ffe27a);
+  font-size: 12.6px;
+  text-shadow: 0 0 14px color-mix(in srgb, var(--fx-combo, #ffe27a) 82%, transparent);
+}
+
+/* Tối ưu vị trí nổi thưởng cho Mini Mode (430x228) */
+#app-shell.is-mini .dopamine-float {
+  right: 14px;
+  top: 32px;
+  font-size: 11px;
 }
 
 @keyframes dopamineRise {

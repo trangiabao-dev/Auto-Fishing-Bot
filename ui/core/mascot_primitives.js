@@ -238,6 +238,17 @@
         }
         ctx.stroke();
       }
+    } else if (expr === "knockout") {
+      ctx.lineWidth = 1.75;
+      var kxL = eyeR * 0.88 * lScale;
+      var kxR = eyeR * 0.88 * rScale;
+      var ky = eyeR * 0.88;
+      ctx.beginPath();
+      ctx.moveTo(lx - kxL, cy - ky); ctx.lineTo(lx + kxL, cy + ky);
+      ctx.moveTo(lx + kxL, cy - ky); ctx.lineTo(lx - kxL, cy + ky);
+      ctx.moveTo(rx - kxR, cy - ky); ctx.lineTo(rx + kxR, cy + ky);
+      ctx.moveTo(rx + kxR, cy - ky); ctx.lineTo(rx - kxR, cy + ky);
+      ctx.stroke();
     } else if (expr === "blink") {
       ctx.lineWidth = 1.55;
       ctx.beginPath();
@@ -287,7 +298,7 @@
       ctx.beginPath();
       ctx.arc(mx, cy + 3.4, 2.4 * (1 - ay * 0.1), 0.15, Math.PI - 0.15);
       ctx.stroke();
-    } else if (expr === "dizzy") {
+    } else if (expr === "dizzy" || expr === "knockout") {
       ctx.beginPath();
       ctx.moveTo(mx - 3.2, cy + 4.3);
       ctx.quadraticCurveTo(mx - 1.6, cy + 2.9, mx, cy + 4.3);
@@ -666,6 +677,273 @@
     ctx.restore();
   }
 
+  function drawNauseaTint(ctx, cx, cy, r, alpha) {
+    if (alpha <= 0.02) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    var g = ctx.createRadialGradient(cx, cy - 3, 2, cx, cy, r);
+    g.addColorStop(0.0, "rgba(136, 236, 168, 0.58)");
+    g.addColorStop(0.65, "rgba(116, 214, 152, 0.24)");
+    g.addColorStop(1.0, "rgba(116, 214, 152, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawOrbitSpiral(ctx, cx, cy, t, alpha, color) {
+    if (alpha <= 0.02) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t * 3.8);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color || "#ffe896";
+    ctx.lineCap = "round";
+    for (var arm = 0; arm < 2; arm++) {
+      ctx.save();
+      ctx.rotate(arm * Math.PI);
+      ctx.lineWidth = arm === 0 ? 1.8 : 1.3;
+      ctx.beginPath();
+      for (var i = 0; i <= 22; i++) {
+        var frac = i / 22;
+        var ang = frac * Math.PI * 2.2;
+        var rad = 10 + frac * 22;
+        var px = Math.cos(ang) * rad;
+        var py = Math.sin(ang) * rad * 0.62;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawGhostSoul(ctx, x, y, t, alpha, pal) {
+    if (alpha <= 0.02) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    var tailWig = Math.sin(t * 10) * 2.0;
+
+    drawAura(ctx, 0, 0, 14, "rgba(216, 246, 255, 0.45)");
+
+    var g = ctx.createRadialGradient(-2, -3, 1, 0, 0, 10);
+    g.addColorStop(0.0, "#ffffff");
+    g.addColorStop(0.65, "rgba(220, 248, 255, 0.88)");
+    g.addColorStop(1.0, (pal && pal.mid) || "#9ef0ff");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0, -8.5);
+    ctx.bezierCurveTo(7.2, -8.5, 8.2, -1, 6.2, 4.5);
+    ctx.quadraticCurveTo(3.5, 9.0, tailWig, 11.5);
+    ctx.quadraticCurveTo(-3.5, 9.0, -6.2, 4.5);
+    ctx.bezierCurveTo(-8.2, -1, -7.2, -8.5, 0, -8.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = (pal && pal.eye) || "#24345c";
+    ctx.beginPath();
+    ctx.arc(-2.5, -1.5, 1.15, 0, Math.PI * 2);
+    ctx.arc(2.5, -1.5, 1.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, 1.6, 1.3, 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawWallContactShadow(ctx, x, y, angle, alpha) {
+    var al = Math.max(0, Math.min(1, alpha));
+    if (al <= 0.02) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle || 0);
+
+    /* Bóng tiếp xúc mỏng sát mép vách tạo cảm giác có trọng lượng trên cả nền trắng & tối */
+    ctx.globalAlpha = al * 0.24;
+    ctx.fillStyle = "#22263d";
+    ctx.beginPath();
+    ctx.ellipse(-1.2, 0, 3.0, 18.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = al * 0.14;
+    ctx.fillStyle = "#181c30";
+    ctx.beginPath();
+    ctx.ellipse(0.5, 0, 5.2, 22.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawWallImpactCushion(ctx, x, y, angle, progress, color) {
+    var p = Math.max(0, Math.min(1, progress));
+    var al = 1 - p * p;
+    if (al <= 0.02) return;
+    var tint = color || "#f5c8ff";
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle || 0);
+    ctx.lineCap = "round";
+
+    /* Dải nén mềm áp dọc mép tường (tỏa ngang, không đâm vào mặt pet) */
+    ctx.globalAlpha = al * 0.22;
+    ctx.fillStyle = "#2a2e48";
+    ctx.beginPath();
+    ctx.ellipse(0.8, 0, 3.8 * (1 - p * 0.3), 15.5 + p * 9.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = al * 0.68;
+    ctx.fillStyle = tint;
+    ctx.beginPath();
+    ctx.ellipse(1.2, 0, 2.5 * (1 - p * 0.35), 13.0 + p * 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = al * 0.85;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.ellipse(0.8, 0, 1.2 * (1 - p * 0.4), 8.5 + p * 5.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    /* 4 tia xung lực mảnh hướng ra 2 bên rìa thân pet */
+    var tickAngles = [-1.38, -1.10, 1.10, 1.38];
+    for (var i = 0; i < tickAngles.length; i++) {
+      var a = tickAngles[i];
+      var r0 = 13 + p * 7.5;
+      var r1 = r0 + (i === 0 || i === 3 ? 7.8 : 5.4) * (1 - p * 0.35);
+      var x0 = Math.cos(a) * r0;
+      var y0 = Math.sin(a) * r0;
+      var x1 = Math.cos(a) * r1;
+      var y1 = Math.sin(a) * r1;
+
+      ctx.globalAlpha = al * 0.24;
+      ctx.strokeStyle = "#2a2e48";
+      ctx.lineWidth = 2.6 * (1 - p * 0.4);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+
+      ctx.globalAlpha = al * 0.86;
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = 1.45 * (1 - p * 0.4);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+
+    /* 2 cụm bụi khói mềm tản sang 2 bên vách khi thân pet ép bẹp */
+    for (var s = -1; s <= 1; s += 2) {
+      var dy = s * (15 + p * 12.5);
+      var dx = 2.4 + p * 5.0;
+      var rad = (3.4 + p * 2.1) * (1 - p * 0.28);
+
+      ctx.globalAlpha = al * 0.16;
+      ctx.fillStyle = "#2a2e48";
+      ctx.beginPath();
+      ctx.arc(dx, dy, rad + 0.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = al * 0.62;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(dx, dy, rad, 0, Math.PI * 2);
+      ctx.arc(dx + 2.2, dy - s * 3.4, rad * 0.68, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawGlassCrack(ctx, x, y, angle, alpha, color) {
+    drawWallImpactCushion(ctx, x, y, angle, 1 - Math.max(0, Math.min(1, alpha)), color);
+  }
+
+  function drawCartoonBump(ctx, x, y, t, alpha) {
+    if (alpha <= 0.02) return;
+    var throb = 1.0 + Math.sin(t * 16) * 0.15;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+
+    drawAura(ctx, 0, -1, 14 * throb, "rgba(255, 110, 148, " + (alpha * 0.48).toFixed(2) + ")");
+
+    ctx.save();
+    ctx.scale(throb, throb);
+    var bg = ctx.createRadialGradient(-2.4, -3.2, 1, 0, 0, 9.8);
+    bg.addColorStop(0.0, "#ffe4ea");
+    bg.addColorStop(0.45, "#ff688c");
+    bg.addColorStop(1.0, "#c82352");
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 7.8, 6.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(120, 24, 56, 0.35)";
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.84)";
+    ctx.beginPath();
+    ctx.ellipse(-2.6, -2.4, 2.4, 1.3, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    for (var i = 0; i < 3; i++) {
+      var sp = (t * 1.5 + i * 0.33) % 1;
+      var sx = Math.sin(sp * Math.PI * 2 + i * 1.4) * 4.8;
+      var sy = -8.0 - sp * 20.0;
+      var sr = 2.6 + sp * 4.2;
+
+      ctx.fillStyle = "rgba(42, 46, 72, " + ((1 - sp) * 0.16 * alpha).toFixed(2) + ")";
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr + 0.7, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(255, 246, 250, " + ((1 - sp) * 0.76 * alpha).toFixed(2) + ")";
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawElasticWallWave(ctx, cx, cy, wallSide, progress, color) {
+    var p = Math.max(0, Math.min(1, progress));
+    var al = 1 - p * p;
+    if (al <= 0.02) return;
+    var tint = color || "#f5c8ff";
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    var ox = wallSide === "left" ? -18 : (wallSide === "right" ? 18 : 0);
+    var oy = wallSide === "top" ? -16 : (wallSide === "bottom" ? 16 : 0);
+    ctx.translate(ox, oy);
+    if (wallSide === "right") ctx.rotate(Math.PI);
+    else if (wallSide === "top") ctx.rotate(Math.PI * 0.5);
+    else if (wallSide === "bottom") ctx.rotate(-Math.PI * 0.5);
+
+    ctx.lineCap = "round";
+    for (var ring = 0; ring < 2; ring++) {
+      var r = 12 + p * 23 + ring * 7;
+
+      /* Nét đệm mềm giúp vòng sóng đọc rõ cả trên nền trắng */
+      ctx.strokeStyle = "#2a2e48";
+      ctx.lineWidth = (ring === 0 ? 3.2 : 2.3) * (1 - p * 0.45);
+      ctx.globalAlpha = al * (ring === 0 ? 0.22 : 0.14);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, -Math.PI * 0.38, Math.PI * 0.38);
+      ctx.stroke();
+
+      ctx.strokeStyle = ring === 0 ? "#ffffff" : tint;
+      ctx.lineWidth = (ring === 0 ? 2.0 : 1.4) * (1 - p * 0.45);
+      ctx.globalAlpha = al * (ring === 0 ? 0.86 : 0.68);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, -Math.PI * 0.38, Math.PI * 0.38);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   global.MascotPrimitives = {
     easeInOutCubic: easeInOutCubic,
     applyLocalTransform: applyLocalTransform,
@@ -690,6 +968,14 @@
     drawOrganicFlame: drawOrganicFlame,
     drawGlowingEmber: drawGlowingEmber,
     drawBonkImpact: drawBonkImpact,
-    drawDizzyHalo: drawDizzyHalo
+    drawDizzyHalo: drawDizzyHalo,
+    drawNauseaTint: drawNauseaTint,
+    drawOrbitSpiral: drawOrbitSpiral,
+    drawGhostSoul: drawGhostSoul,
+    drawWallContactShadow: drawWallContactShadow,
+    drawWallImpactCushion: drawWallImpactCushion,
+    drawGlassCrack: drawGlassCrack,
+    drawCartoonBump: drawCartoonBump,
+    drawElasticWallWave: drawElasticWallWave
   };
 })(window);

@@ -13,21 +13,26 @@ _cur_wv2 = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "").strip()
 if "--disable-background-timer-throttling" not in _cur_wv2:
     os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"{_cur_wv2} {_WV2_BG_FLAGS}".strip()
 
+import math
 import queue
+import random
 import re
 import subprocess
 import sys
 import threading
 import time
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from bot_engine import BotEngine, BotState
 from core.audit_logger import AuditLogger
 from core.desktop_pet_avoid import (
+    WALL_STUN_DURS,
     PetPhysicsState,
     build_fishing_avoid_rects,
+    clamp_pet_to_monitors,
     eval_app_edge_relation,
+    next_wall_stun_style,
     step_pet_physics,
 )
 from core.farm_config_manager import FarmConfigManager
@@ -318,6 +323,18 @@ class BotAppController:
             phase=self.desktop_pet_phase,
         )
         self._pet_drag_anchor: Tuple[int, int, float, float] = (0, 0, 0.0, 0.0)
+        self._pet_spin_meter: float = 0.0
+        self._pet_spin_prev_pt: Optional[Tuple[int, int]] = None
+        self._pet_spin_prev_t: float = 0.0
+        self._pet_spin_prev_ang: Optional[float] = None
+        self._pet_spin_cooldown_until: float = 0.0
+        self._pet_spin_bag: List[str] = []
+        self._pet_last_spin_type: str = ""
+        self._pet_wall_slam_cooldown_until: float = 0.0
+        self._pet_last_slam: Optional[Tuple[float, str, str]] = None
+        self._pet_action_wall_side: str = ""
+        self._cached_monitor_rects: List[Rect] = [Rect(*r) for r in get_all_monitor_rects(work_area=True)]
+        self._cached_vrect: Rect = Rect(*get_virtual_screen_rect())
         self._pet_lock = threading.Lock()
         self._on_pet_sync: Optional[Callable[[bool], None]] = None
         self._on_pet_raise: Optional[Callable[[], None]] = None
@@ -644,9 +661,14 @@ class BotAppController:
 
     # --- Desktop Pet & Background Tray API ---
     def _pet_body_px(self, dpi_scale: Optional[float] = None) -> int:
-        """Actual visible mascot body collision box scaled for any monitor DPI (HD..8K)."""
+        """HUD/Head-ROI safety avoidance box scaled for any monitor DPI (HD..8K)."""
         dpi = max(0.75, float(dpi_scale if dpi_scale is not None else self._pet_dpi))
         return max(64, min(900, int(round(135.0 * self.desktop_pet_scale * dpi))))
+
+    def _pet_wall_half(self, dpi_scale: Optional[float] = None) -> float:
+        """Actual visible pet body radius for flush monitor-bezel clamping & wall impact."""
+        dpi = max(0.75, float(dpi_scale if dpi_scale is not None else self._pet_dpi))
+        return max(16.0, min(180.0, 22.0 * self.desktop_pet_scale * dpi))
 
     def _pet_window_px(self, dpi_scale: Optional[float] = None) -> int:
         """Fallback GDI+ bitmap size scaled for any monitor DPI."""
@@ -738,6 +760,11 @@ class BotAppController:
             "bounce_seq": int(phys.bounce_seq),
             "bonk_timer": float(phys.bonk_timer),
             "bonk_dir": int(phys.bonk_dir),
+            "wall_stun_type": str(phys.wall_stun_type),
+            "wall_hit_side": str(phys.wall_hit_side or self._pet_action_wall_side),
+            "drag_wall_side": str(phys.wall_hit_side if phys.dragging else ""),
+            "wall_stun_timer": float(phys.wall_stun_timer),
+            "spin_dizzy_timer": float(phys.spin_dizzy_timer),
             "phase": str(phys.phase),
             "app_edge_signed": float(self._pet_app_edge_signed),
             "pet_dpi": float(self._pet_dpi),
@@ -999,10 +1026,29 @@ class BotAppController:
             return {"ok": True}
         return {"ok": False}
 
+    def _next_pet_spin_style(self) -> str:
+        if not self._pet_spin_bag:
+            self._pet_spin_bag = ["spin_wave", "spin_orbit", "spin_soul"]
+            random.shuffle(self._pet_spin_bag)
+            if len(self._pet_spin_bag) > 1 and self._pet_spin_bag[-1] == self._pet_last_spin_type:
+                self._pet_spin_bag[0], self._pet_spin_bag[-1] = self._pet_spin_bag[-1], self._pet_spin_bag[0]
+        self._pet_last_spin_type = self._pet_spin_bag.pop()
+        return self._pet_last_spin_type
+
     def pet_drag_start(self, _screen_x: int = 0, _screen_y: int = 0) -> None:
         cx, cy = get_cursor_pos()
+        now_t = time.perf_counter()
+        mons = [Rect(*r) for r in get_all_monitor_rects(work_area=True)]
+        vrect = Rect(*get_virtual_screen_rect())
         with self._pet_lock:
+            self._cached_monitor_rects = mons
+            self._cached_vrect = vrect
             self._pet_drag_anchor = (cx, cy, self._pet_phys.x, self._pet_phys.y)
+            self._pet_spin_meter = 0.0
+            self._pet_spin_prev_pt = (cx, cy)
+            self._pet_spin_prev_t = now_t
+            self._pet_spin_prev_ang = None
+            self._pet_last_slam = None
             self._pet_phys = PetPhysicsState(
                 x=self._pet_phys.x,
                 y=self._pet_phys.y,
@@ -1014,16 +1060,82 @@ class BotAppController:
                 dragging=True,
                 is_escaping=False,
                 bounce_seq=self._pet_phys.bounce_seq,
+                phase=self._pet_phys.phase,
             )
 
     def pet_drag_move(self, _screen_x: int = 0, _screen_y: int = 0) -> None:
         cx, cy = get_cursor_pos()
+        now_t = time.perf_counter()
+        trigger_act = ""
         with self._pet_lock:
             ax, ay, px0, py0 = self._pet_drag_anchor
-            nx = px0 + (cx - ax)
-            ny = py0 + (cy - ay)
-            dx = nx - self._pet_phys.x
-            new_yaw = 1 if dx > 2.0 else (-1 if dx < -2.0 else self._pet_phys.yaw)
+            raw_nx = px0 + (cx - ax)
+            raw_ny = py0 + (cy - ay)
+
+            dpi = max(0.75, float(self._pet_dpi))
+            w_half = self._pet_wall_half(dpi)
+            use_reg = (self._pet_phys.mode == "region" and self._pet_phys.flight_region is not None)
+            clamp_mons: Sequence[Rect] = () if use_reg else self._cached_monitor_rects
+            clamp_fallback = self._pet_phys.flight_region if use_reg and self._pet_phys.flight_region is not None else self._cached_vrect
+            nx, ny, slam_side = clamp_pet_to_monitors(raw_nx, raw_ny, w_half, clamp_mons, clamp_fallback)
+            if slam_side:
+                self._pet_drag_anchor = (cx, cy, nx, ny)
+
+            dx_m = nx - self._pet_phys.x
+            new_yaw = 1 if dx_m > 2.0 else (-1 if dx_m < -2.0 else self._pet_phys.yaw)
+
+            dt_s = 0.016
+            spd = 0.0
+            sdx = 0.0
+            sdy = 0.0
+            if self._pet_spin_prev_pt is not None:
+                dt_s = max(0.004, min(0.20, now_t - self._pet_spin_prev_t))
+                self._pet_spin_prev_t = now_t
+                self._pet_spin_meter = max(0.0, self._pet_spin_meter - dt_s * 26.0)
+                sdx = (cx - self._pet_spin_prev_pt[0]) / dpi
+                sdy = (cy - self._pet_spin_prev_pt[1]) / dpi
+                self._pet_spin_prev_pt = (cx, cy)
+                ds = math.hypot(sdx, sdy)
+                if ds >= 3.0:
+                    spd = ds / dt_s
+                    if spd > 520.0:
+                        self._pet_spin_meter += min(18.0, (spd - 520.0) * 0.014)
+                    ang = math.atan2(sdy, sdx)
+                    if self._pet_spin_prev_ang is not None:
+                        d_ang = ang - self._pet_spin_prev_ang
+                        while d_ang > math.pi:
+                            d_ang -= math.pi * 2.0
+                        while d_ang < -math.pi:
+                            d_ang += math.pi * 2.0
+                        if abs(d_ang) > 0.22 and spd > 230.0:
+                            self._pet_spin_meter += min(22.0, abs(d_ang) * 14.5)
+                    self._pet_spin_prev_ang = ang
+            else:
+                self._pet_spin_prev_pt = (cx, cy)
+                self._pet_spin_prev_t = now_t
+
+            # Ưu tiên phát hiện kéo đập mạnh vào 4 vách màn hình
+            moving_into_wall = (
+                (slam_side == "left" and sdx < -1.5)
+                or (slam_side == "right" and sdx > 1.5)
+                or (slam_side == "top" and sdy < -1.5)
+                or (slam_side == "bottom" and sdy > 1.5)
+            )
+            spin_rem = max(0.0, self._pet_phys.spin_dizzy_timer - dt_s)
+            if slam_side and moving_into_wall and spd >= 260.0 and now_t >= self._pet_wall_slam_cooldown_until:
+                w_style = next_wall_stun_style()
+                self._pet_wall_slam_cooldown_until = now_t + 1.85
+                self._pet_last_slam = (now_t, slam_side, w_style)
+                self._pet_action_wall_side = slam_side
+                self._pet_spin_meter = 0.0
+                spin_rem = 0.0
+                trigger_act = w_style
+            elif self._pet_spin_meter >= 100.0 and now_t >= self._pet_spin_cooldown_until:
+                self._pet_spin_meter = 0.0
+                self._pet_spin_cooldown_until = now_t + 2.6
+                trigger_act = self._next_pet_spin_style()
+                spin_rem = 2.40
+
             self._pet_phys = PetPhysicsState(
                 x=nx,
                 y=ny,
@@ -1035,13 +1147,50 @@ class BotAppController:
                 dragging=True,
                 is_escaping=False,
                 bounce_seq=self._pet_phys.bounce_seq,
+                phase=self._pet_phys.phase,
+                wall_hit_side=slam_side,
+                spin_dizzy_timer=spin_rem,
             )
 
+        if trigger_act:
+            self.trigger_desktop_pet_action(trigger_act)
+
     def pet_drag_end(self, throw_vx: float = 0.0, throw_vy: float = 0.0) -> None:
-        max_throw = 1150.0 * max(1.0, self._pet_dpi)
+        now_t = time.perf_counter()
+        dpi = max(1.0, float(self._pet_dpi))
+        max_throw = 2200.0 * dpi
         tvx = max(-max_throw, min(max_throw, float(throw_vx or 0.0)))
         tvy = max(-max_throw, min(max_throw, float(throw_vy or 0.0)))
         with self._pet_lock:
+            self._pet_spin_prev_pt = None
+            self._pet_spin_prev_ang = None
+
+            w_timer = 0.0
+            w_type = ""
+            w_side = ""
+            w_stage = 0
+            spin_rem = self._pet_phys.spin_dizzy_timer
+
+            if self._pet_last_slam is not None and (now_t - self._pet_last_slam[0]) <= 0.85:
+                slam_t, w_side, w_type = self._pet_last_slam
+                elapsed = max(0.0, now_t - slam_t)
+                w_timer = max(0.6, WALL_STUN_DURS.get(w_type, 2.2) - elapsed)
+                spin_rem = 0.0
+                if w_type == "wall_splat":
+                    tvx, tvy = 0.0, 0.0
+                elif w_type == "wall_bump":
+                    tvx = (280.0 * dpi) if w_side == "left" else ((-280.0 * dpi) if w_side == "right" else 0.0)
+                    tvy = (220.0 * dpi) if w_side == "top" else ((-240.0 * dpi) if w_side == "bottom" else -95.0 * dpi)
+                elif w_type == "wall_pinball":
+                    tvx = (380.0 * dpi) if w_side == "left" else ((-380.0 * dpi) if w_side == "right" else tvx * 0.4)
+                    tvy = (320.0 * dpi) if w_side == "top" else ((-340.0 * dpi) if w_side == "bottom" else -110.0 * dpi)
+                    w_stage = 1
+            elif spin_rem > 0.0:
+                soft_v = 135.0 * dpi
+                tvx = max(-soft_v, min(soft_v, tvx * 0.25))
+                tvy = max(-soft_v, min(soft_v, tvy * 0.25))
+
+            self._pet_last_slam = None
             self._pet_phys = PetPhysicsState(
                 x=self._pet_phys.x,
                 y=self._pet_phys.y,
@@ -1055,6 +1204,12 @@ class BotAppController:
                 dragging=False,
                 is_escaping=False,
                 bounce_seq=self._pet_phys.bounce_seq,
+                phase=self._pet_phys.phase,
+                wall_stun_timer=w_timer,
+                wall_stun_type=w_type,
+                wall_hit_side=w_side,
+                wall_bounce_stage=w_stage,
+                spin_dizzy_timer=spin_rem,
             )
 
     def show_pet_context_menu(self, _screen_x: int = 0, _screen_y: int = 0) -> None:
@@ -2039,6 +2194,8 @@ class AutoFishingApp:
                         last_mon_check = now_t
                         cached_monitor_rects = [Rect(*r) for r in get_all_monitor_rects(work_area=True)]
                         cached_vrect = Rect(*get_virtual_screen_rect())
+                        self.controller._cached_monitor_rects = cached_monitor_rects
+                        self.controller._cached_vrect = cached_vrect
 
                     with self.controller._pet_lock:
                         px_now, py_now = self.controller._pet_phys.x, self.controller._pet_phys.y
@@ -2052,6 +2209,7 @@ class AutoFishingApp:
                     bot_active = self.controller.is_any_bot_active()
                     avoid = self.controller.get_pet_avoid_rects()
                     body_sz = self.controller._pet_body_px(pet_dpi)
+                    wall_half = self.controller._pet_wall_half(pet_dpi)
 
                     cur_phase = self.controller.desktop_pet_phase
                     cur_mode = self.controller.desktop_pet_mode
@@ -2080,6 +2238,7 @@ class AutoFishingApp:
                     arrived_info = None
                     with self.controller._pet_lock:
                         prev_p = self.controller._pet_phys.phase
+                        prev_bounce = self.controller._pet_phys.bounce_seq
                         phys = step_pet_physics(
                             self.controller._pet_phys,
                             dt=dt,
@@ -2092,9 +2251,14 @@ class AutoFishingApp:
                             app_rect=app_rect_obj,
                             monitor_rects=cached_monitor_rects,
                             dpi_scale=pet_dpi,
+                            wall_half=wall_half,
                         )
                         self.controller._pet_phys = phys
                         self.controller.desktop_pet_phase = phys.phase
+                        if phys.bounce_seq > prev_bounce and phys.wall_stun_type:
+                            self.controller._pet_action_wall_side = phys.wall_hit_side
+                            self.controller._pet_action_type = phys.wall_stun_type
+                            self.controller._pet_action_seq += 1
                         if app_rect_obj is not None:
                             min_in_l, out_d_l, _, _ = eval_app_edge_relation(
                                 phys.x,

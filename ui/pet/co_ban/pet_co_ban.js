@@ -885,6 +885,27 @@
         ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(lx, -7.0, 2.2 * lS, 0.2, Math.PI - 0.2); ctx.stroke();
         ctx.beginPath(); ctx.arc(rx, -7.0, 2.2 * rS, 0.2, Math.PI - 0.2); ctx.stroke();
+      } else if (expr === "dizzy") {
+        ctx.lineWidth = 1.35;
+        var pSpin = (Date.now() * 0.009) % (Math.PI * 2);
+        var pEyes = [{ x: lx, s: lS, dir: 1 }, { x: rx, s: rS, dir: -1 }];
+        for (var pd = 0; pd < 2; pd++) {
+          ctx.beginPath();
+          for (var pk = 0; pk <= 16; pk++) {
+            var pf = pk / 16, pa = pSpin * pEyes[pd].dir + pf * Math.PI * 3.0 * pEyes[pd].dir, pr = pf * 2.7;
+            var px2 = pEyes[pd].x + Math.cos(pa) * pr * pEyes[pd].s, py2 = -6.6 + Math.sin(pa) * pr;
+            if (pk === 0) ctx.moveTo(px2, py2); else ctx.lineTo(px2, py2);
+          }
+          ctx.stroke();
+        }
+      } else if (expr === "knockout") {
+        ctx.lineWidth = 1.55;
+        ctx.beginPath();
+        ctx.moveTo(lx - 2.0 * lS, -8.4); ctx.lineTo(lx + 2.0 * lS, -4.8);
+        ctx.moveTo(lx + 2.0 * lS, -8.4); ctx.lineTo(lx - 2.0 * lS, -4.8);
+        ctx.moveTo(rx - 2.0 * rS, -8.4); ctx.lineTo(rx + 2.0 * rS, -4.8);
+        ctx.moveTo(rx + 2.0 * rS, -8.4); ctx.lineTo(rx - 2.0 * rS, -4.8);
+        ctx.stroke();
       } else if (expr !== "blink") {
         var dotR = expr === "surprised" ? 2.1 : 1.55;
         ctx.fillStyle = "#ffffff";

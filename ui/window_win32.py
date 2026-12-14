@@ -811,12 +811,21 @@ class WinFormsTrayAndOverlayHost:
                     self._drag_down = False
                     throw_vx, throw_vy = 0.0, 0.0
                     if self._drag_moved and len(self._drag_samples) >= 2:
-                        t0, x0, y0 = self._drag_samples[0]
-                        t1, x1, y1 = self._drag_samples[-1]
-                        dt_s = max(0.012, t1 - t0)
-                        if (now - t1) < 0.09:
-                            throw_vx = max(-1150.0, min(1150.0, (x1 - x0) / dt_s))
-                            throw_vy = max(-1150.0, min(1150.0, (y1 - y0) / dt_s))
+                        samples = [s for s in self._drag_samples if (now - s[0]) <= 0.16]
+                        if len(samples) >= 2:
+                            best_mag = 0.0
+                            for idx in range(len(samples) - 1):
+                                ta, xa, ya = samples[idx]
+                                tb, xb, yb = samples[idx + 1]
+                                dts = tb - ta
+                                if dts >= 0.004:
+                                    svx = (xb - xa) / dts
+                                    svy = (yb - ya) / dts
+                                    mag = math.hypot(svx, svy)
+                                    if mag > best_mag:
+                                        best_mag = mag
+                                        throw_vx = max(-3600.0, min(3600.0, svx))
+                                        throw_vy = max(-3600.0, min(3600.0, svy))
                     self._drag_samples.clear()
                     self._fire("pet_drag_end", throw_vx, throw_vy)
 

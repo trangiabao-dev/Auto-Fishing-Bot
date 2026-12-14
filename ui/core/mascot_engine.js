@@ -2,6 +2,10 @@
   "use strict";
   var Reg = global.MascotRegistry;
   var P = global.MascotPrimitives;
+  var DizzyFX = global.MascotDizzyFX;
+  var inAppSpinTracker = DizzyFX ? DizzyFX.createSpinTracker() : null;
+  var inAppSpinCooldownUntil = 0;
+  var lastDragMoveMs = 0;
   var canvas = document.getElementById("mascot-canvas");
   var shell = document.getElementById("app-shell");
   var btnPlay = document.getElementById("btn-mascot-play");
@@ -34,6 +38,7 @@
     lastTapMs: 0,
     startled: 0,
     actionType: "", actionTime: 0, actionDur: 0, actionPhaseFired: false,
+    wallHitSide: "", wallBounceStage: 0,
     playCycleIdx: 0,
     petAccum: 0, petCooldown: 0, lastHoverX: -999, lastHoverY: -999
   };
@@ -281,6 +286,8 @@
     mascot.actionTime = 0;
     mascot.actionDur = 0;
     mascot.actionPhaseFired = false;
+    mascot.wallHitSide = "";
+    mascot.wallBounceStage = 0;
   }
 
   var PLAY_CYCLE = ["celebrate", "elemental_cast", "sneeze", "affection"];
@@ -312,7 +319,7 @@
     if (bursts.length > 72) bursts.splice(0, bursts.length - 72);
   }
 
-  function triggerAction(type) {
+  function triggerAction(type, opts) {
     if (!type || type === "idle") {
       mascot.actionType = "";
       mascot.actionTime = 0;
@@ -374,6 +381,17 @@
       spawnEmote("alert");
       spawnRipple(mascot.x, mascot.y, 36);
       spawnBurst(mascot.x, mascot.y, 10, false);
+    } else if (DizzyFX && DizzyFX.isDizzyType(type)) {
+      mascot.actionDur = DizzyFX.getDuration(type);
+      mascot.wallHitSide = (opts && opts.wallSide) || "";
+      mascot.happy = 0;
+      mascot.startled = 0;
+      if (DizzyFX.isWallType(type)) {
+        spawnRipple(mascot.x, mascot.y, 36);
+        spawnBurst(mascot.x, mascot.y, type === "wall_pinball" ? 14 : 10, false);
+      } else {
+        spawnBurst(mascot.x, mascot.y, 8, false);
+      }
     } else {
       mascot.actionType = "";
       mascot.actionDur = 0;
@@ -488,6 +506,89 @@
         if (mascot.zzzTimer <= 0) {
           spawnEmote("zzz");
           mascot.zzzTimer = 2.2 + Math.random() * 0.8;
+        }
+      } else if (DizzyFX && DizzyFX.isDizzyType(mascot.actionType)) {
+        if (mascot.actionType === "wall_splat") {
+          if (mascot.actionTime < 0.34) {
+            mascot.vx = 0;
+            mascot.vy = 0;
+          } else if (mascot.actionTime < 1.15) {
+            mascot.vy = 42;
+            mascot.vx = mascot.wallHitSide === "left" ? 24 : (mascot.wallHitSide === "right" ? -24 : 0);
+          } else {
+            var spDamp = Math.exp(-5.5 * step);
+            mascot.vx *= spDamp;
+            mascot.vy *= spDamp;
+          }
+        } else if (mascot.actionType === "wall_pinball") {
+          if (mascot.wallBounceStage === 1 && mascot.actionTime >= 0.24) {
+            mascot.wallBounceStage = 0;
+            mascot.vx *= 0.88;
+            mascot.vy = mascot.vy * 0.72 - 110;
+          } else {
+            var pbDamp = Math.exp(-3.4 * step);
+            mascot.vx *= pbDamp;
+            mascot.vy *= pbDamp;
+          }
+        } else {
+          var dzDamp = Math.exp(-4.6 * step);
+          mascot.vx *= dzDamp;
+          mascot.vy *= dzDamp;
+        }
+        mascot.x += mascot.vx * step;
+        mascot.y += mascot.vy * step;
+      } else if (mascot.fsm === "THROWN") {
+        var thDamp = Math.exp(-2.6 * step);
+        mascot.vx *= thDamp;
+        mascot.vy *= thDamp;
+        mascot.x += mascot.vx * step;
+        mascot.y += mascot.vy * step;
+
+        var bt = getFlightBounds();
+        var hitSide = "";
+        var impSpd = 0;
+        if (mascot.x < bt.minX) {
+          impSpd = Math.max(impSpd, Math.abs(mascot.vx));
+          hitSide = "left";
+          mascot.x = bt.minX;
+          mascot.vx = Math.abs(mascot.vx) * 0.68;
+        } else if (mascot.x > bt.maxX) {
+          impSpd = Math.max(impSpd, Math.abs(mascot.vx));
+          hitSide = "right";
+          mascot.x = bt.maxX;
+          mascot.vx = -Math.abs(mascot.vx) * 0.68;
+        }
+        if (mascot.y < bt.minY) {
+          if (!hitSide || Math.abs(mascot.vy) > impSpd) hitSide = "top";
+          impSpd = Math.max(impSpd, Math.abs(mascot.vy));
+          mascot.y = bt.minY;
+          mascot.vy = Math.abs(mascot.vy) * 0.68;
+        } else if (mascot.y > bt.maxY) {
+          if (!hitSide || Math.abs(mascot.vy) > impSpd) hitSide = "bottom";
+          impSpd = Math.max(impSpd, Math.abs(mascot.vy));
+          mascot.y = bt.maxY;
+          mascot.vy = -Math.abs(mascot.vy) * 0.68;
+        }
+
+        if (hitSide && impSpd >= 165 && DizzyFX) {
+          var wStyle = DizzyFX.nextWallType();
+          mascot.wallBounceStage = 0;
+          if (wStyle === "wall_splat") {
+            mascot.vx = 0;
+            mascot.vy = 0;
+          } else if (wStyle === "wall_bump") {
+            mascot.vx *= 1.08;
+            mascot.vy = mascot.vy * 1.05 - (hitSide === "left" || hitSide === "right" ? 58 : 0);
+          } else if (wStyle === "wall_pinball") {
+            mascot.vx *= 1.22;
+            mascot.vy *= 1.22;
+            mascot.wallBounceStage = 1;
+          }
+          mascot.fsm = "HOVER";
+          mascot.fsmTimer = 0.8;
+          triggerAction(wStyle, { wallSide: hitSide });
+        } else if (Math.hypot(mascot.vx, mascot.vy) < 68) {
+          startGlide();
         }
       } else if (mascot.actionType === "sneeze" || mascot.actionType === "elemental_cast") {
         var actDamp = Math.pow(0.08, step);
@@ -703,6 +804,10 @@
         ? FM.resolveExpression(trigger, fallback)
         : fallback;
     }
+    if (DizzyFX && DizzyFX.isDizzyType(mascot.actionType)) {
+      var ep = DizzyFX.computePose(mascot.actionType, mascot.actionTime, mascot.actionDur, mascot.wallHitSide, mascot.yaw >= 0 ? 1 : -1);
+      return ep.expr || "dizzy";
+    }
     if (mascot.dragging) {
       return pick("drag", mascot.dragSpeed > 155 ? "surprised" : "squeezed");
     }
@@ -885,13 +990,40 @@
 
     if (def) {
       try {
+        var dPose = (DizzyFX && DizzyFX.isDizzyType(mascot.actionType))
+          ? DizzyFX.computePose(mascot.actionType, mascot.actionTime, mascot.actionDur, mascot.wallHitSide, mascot.yaw >= 0 ? 1 : -1)
+          : null;
+        var drawX = mascot.x + (dPose ? dPose.ox : 0);
+        var drawY = mascot.y + (dPose ? dPose.oy : 0);
+
         ctx.save();
         if (Math.abs(mascot.scale - 1.0) > 0.004) {
-          ctx.translate(mascot.x, mascot.y);
+          ctx.translate(drawX, drawY);
           ctx.scale(mascot.scale, mascot.scale);
-          ctx.translate(-mascot.x, -mascot.y);
+          ctx.translate(-drawX, -drawY);
         }
-        def.draw(ctx, pal, getExpression(), buildRenderState(null));
+        if (dPose) {
+          ctx.save();
+          ctx.translate(drawX, drawY);
+          DizzyFX.drawUnderlay(ctx, mascot.actionType, mascot.actionTime, mascot.actionDur, mascot.wallHitSide, pal, P);
+          ctx.restore();
+        }
+        var rSt = buildRenderState(null);
+        if (dPose) {
+          rSt.x = drawX;
+          rSt.y = drawY;
+          rSt.tilt = dPose.tilt + dPose.rotExtra;
+          rSt.headTilt = dPose.headTilt;
+          rSt.squashX = dPose.sx;
+          rSt.squashY = dPose.sy;
+        }
+        def.draw(ctx, pal, getExpression(), rSt);
+        if (dPose) {
+          ctx.save();
+          ctx.translate(drawX, drawY);
+          DizzyFX.drawOverlay(ctx, mascot.actionType, mascot.actionTime, mascot.actionDur, mascot.wallHitSide, pal, P);
+          ctx.restore();
+        }
         ctx.restore();
       } catch (err) {
         console.warn("Mascot render error:", def.id, err);
@@ -1022,6 +1154,8 @@
     if (Math.hypot(pt.x - mascot.x, pt.y - mascot.y) <= HIT_RADIUS) {
       wakeUp(false);
       clearAction();
+      if (inAppSpinTracker) inAppSpinTracker.reset();
+      lastDragMoveMs = performance.now();
       mascot.dragging = true; mascot.dragMoved = false; mascot.dragSpeed = 0;
       mascot.dragStartX = pt.x; mascot.dragStartY = pt.y;
       mascot.dragOffX = mascot.x - pt.x; mascot.dragOffY = mascot.y - pt.y;
@@ -1037,13 +1171,25 @@
     if (!isActive() || isOverlayOpen()) return;
     var pt = toLocalPoint(e);
     if (mascot.dragging) {
+      var nowMs = performance.now();
+      var dtDrag = clamp((nowMs - (lastDragMoveMs || nowMs)) / 1000, 0.006, 0.08);
+      lastDragMoveMs = nowMs;
       var prevX = mascot.x, prevY = mascot.y, bDrag = getFlightBounds();
       mascot.x = clamp(pt.x + mascot.dragOffX, bDrag.minX, bDrag.maxX);
       mascot.y = clamp(pt.y + mascot.dragOffY, bDrag.minY, bDrag.maxY);
-      mascot.vx = clamp((mascot.x - prevX) * 28, -360, 360);
-      mascot.vy = clamp((mascot.y - prevY) * 28, -360, 360);
+      mascot.vx = clamp((mascot.x - prevX) / dtDrag, -780, 780);
+      mascot.vy = clamp((mascot.y - prevY) / dtDrag, -780, 780);
       mascot.dragSpeed = Math.hypot(mascot.vx, mascot.vy);
       if (Math.hypot(pt.x - mascot.dragStartX, pt.y - mascot.dragStartY) > 6) mascot.dragMoved = true;
+      if (inAppSpinTracker && DizzyFX) {
+        var nowSec = nowMs / 1000;
+        var meter = inAppSpinTracker.push(pt.x, pt.y, nowSec, 1.0);
+        if (meter >= 100 && nowSec >= inAppSpinCooldownUntil) {
+          inAppSpinTracker.reset();
+          inAppSpinCooldownUntil = nowSec + 2.6;
+          triggerAction(DizzyFX.nextSpinType());
+        }
+      }
       if (Math.random() < 0.35) spawnBurst(mascot.x, mascot.y, 1, false);
       return;
     }
@@ -1077,9 +1223,21 @@
         mascot.lastTapMs = now;
         triggerAction(isDoubleTap ? "celebrate" : "affection");
       } else {
-        mascot.fsm = "GLIDE"; mascot.fsmTimer = 2.0; mascot.turnBounce = 0.3;
-        mascot.happy = Math.max(mascot.happy, 0.85);
-        spawnBurst(mascot.x, mascot.y, 6, false);
+        var releaseSpd = Math.hypot(mascot.vx, mascot.vy);
+        if (DizzyFX && DizzyFX.isSpinType(mascot.actionType)) {
+          mascot.vx *= 0.22;
+          mascot.vy *= 0.22;
+          mascot.fsm = "HOVER";
+          mascot.fsmTimer = 0.9;
+        } else if (releaseSpd >= 175) {
+          mascot.fsm = "THROWN";
+          mascot.fsmTimer = 2.4;
+          spawnBurst(mascot.x, mascot.y, 6, false);
+        } else {
+          mascot.fsm = "GLIDE"; mascot.fsmTimer = 2.0; mascot.turnBounce = 0.3;
+          mascot.happy = Math.max(mascot.happy, 0.85);
+          spawnBurst(mascot.x, mascot.y, 6, false);
+        }
       }
       return;
     }
@@ -1212,6 +1370,7 @@
   var offSquashY = 1.0;
   var offSpin = 0.0;
   var offBonkDir = 1;
+  var offWallSide = "";
   var offBounceSeq = 0;
   var offTrailSpawn = 0;
   var offTrail = [];
@@ -1239,7 +1398,7 @@
     if (offBursts.length > 44) offBursts.shift();
   }
 
-  function triggerOffAction(type, def, pal, yawDir) {
+  function triggerOffAction(type, def, pal, yawDir, wallSide) {
     if (!type) return;
     offAction.type = type;
     offAction.t = 0;
@@ -1286,6 +1445,25 @@
           Math.sin(ba) * bSpd - 22,
           3.4, 0.72, "star"
         );
+      }
+    } else if (DizzyFX && DizzyFX.isDizzyType(type)) {
+      offAction.dur = DizzyFX.getDuration(type);
+      offWallSide = wallSide || (yawDir < 0 ? "left" : "right");
+      if (DizzyFX.isWallType(type)) {
+        if (type !== "wall_splat") {
+          offRipples.push({ r: 6, maxR: 42, life: 0, maxLife: 0.36, color: (pal && pal.accent) || "#ffe270", style: "default" });
+        }
+        var cnt = type === "wall_pinball" ? 12 : 8;
+        for (var wi = 0; wi < cnt; wi++) {
+          var wa = (Math.PI * 2 * wi) / cnt + (Math.random() - 0.5) * 0.3;
+          var wsp = 48 + Math.random() * 74;
+          spawnOffParticle(def, pal, 0, -4, Math.cos(wa) * wsp, Math.sin(wa) * wsp - 14, 3.2, 0.70, "star");
+        }
+      } else {
+        for (var si = 0; si < 8; si++) {
+          var sa = (Math.PI * 2 * si) / 8;
+          spawnOffParticle(def, pal, 0, 0, Math.cos(sa) * 44, Math.sin(sa) * 44 - 12, 2.8, 0.65);
+        }
       }
     }
   }
@@ -1360,6 +1538,7 @@
     var isEsc = !!(stateSnap && stateSnap.is_escaping);
     var isSleep = !!(stateSnap && stateSnap.is_idle_sleepy);
     var isDrag = !!(stateSnap && stateSnap.dragging);
+    var dragWallSide = (stateSnap && stateSnap.drag_wall_side) || "";
     var bonkRem = Number(stateSnap && stateSnap.bonk_timer) || 0;
     var bonkDirSnap = Number(stateSnap && stateSnap.bonk_dir) || targetYaw;
     var subX = Number(stateSnap && stateSnap.sub_x) || 0;
@@ -1368,13 +1547,21 @@
     /* Đồng bộ lệnh hành động & sự kiện bật nảy mép màn hình từ Python */
     if (stateSnap && stateSnap.action_seq && stateSnap.action_seq > offAction.seq) {
       offAction.seq = stateSnap.action_seq;
-      triggerOffAction(stateSnap.action_type, def, pal, stateSnap.action_type === "bonk_dizzy" ? bonkDirSnap : targetYaw);
+      triggerOffAction(
+        stateSnap.action_type,
+        def,
+        pal,
+        stateSnap.action_type === "bonk_dizzy" ? bonkDirSnap : targetYaw,
+        stateSnap.wall_hit_side || ""
+      );
     }
     if (stateSnap && stateSnap.bounce_seq && stateSnap.bounce_seq > offBounceSeq) {
       offBounceSeq = stateSnap.bounce_seq;
-      offSquashX = 1.24;
-      offSquashY = 0.78;
-      triggerOffAction("startle", def, pal, targetYaw);
+      if (!(stateSnap.wall_stun_type && DizzyFX && DizzyFX.isWallType(stateSnap.wall_stun_type))) {
+        offSquashX = 1.24;
+        offSquashY = 0.78;
+        triggerOffAction("startle", def, pal, targetYaw);
+      }
     }
 
     /* Nếu người dùng spam bấm Ra ngoài giữa lúc đang choáng -> chuyển mượt sang pha lắc đầu tỉnh táo */
@@ -1453,8 +1640,15 @@
     function pickExpr(trig, fb) {
       return FM && typeof FM.resolveExpression === "function" ? FM.resolveExpression(trig, fb) : fb;
     }
+    var offDizzyPose = (DizzyFX && DizzyFX.isDizzyType(offAction.type))
+      ? DizzyFX.computePose(offAction.type, offAction.t, offAction.dur, offWallSide, targetYaw)
+      : null;
+    var offDizzyRotExtra = offDizzyPose ? (offDizzyPose.rotExtra || 0) : 0;
+
     var expr = pickExpr("normal", "normal");
-    if (offAction.type === "bonk_dizzy") {
+    if (offDizzyPose) {
+      expr = offDizzyPose.expr || "dizzy";
+    } else if (offAction.type === "bonk_dizzy") {
       if (offAction.t < 0.16) expr = "squeezed";
       else if (offAction.t < 0.96) expr = "dizzy";
       else expr = offAction.t < 1.12 ? "squeezed" : "normal";
@@ -1477,7 +1671,15 @@
     var tilt = targetTilt;
     var headTilt = targetHeadTilt;
 
-    if (offAction.type === "bonk_dizzy") {
+    if (offDizzyPose) {
+      tSX = offDizzyPose.sx;
+      tSY = offDizzyPose.sy;
+      wobbleX = offDizzyPose.ox;
+      wobbleY = offDizzyPose.oy;
+      tilt = offDizzyPose.tilt;
+      headTilt = offDizzyPose.headTilt;
+      bob = 0;
+    } else if (offAction.type === "bonk_dizzy") {
       var bt = offAction.t;
       if (bt < 0.22) {
         var ip = bt / 0.22;
@@ -1506,6 +1708,17 @@
         tSY = 1.0 - Math.abs(shWave) * 0.08;
         bob = 0;
       }
+    } else if (isDrag && dragWallSide) {
+      if (dragWallSide === "left" || dragWallSide === "right") {
+        tSX = 0.72;
+        tSY = 1.24;
+        wobbleX = dragWallSide === "left" ? -5.0 : 5.0;
+      } else {
+        tSX = 1.24;
+        tSY = 0.74;
+        wobbleY = dragWallSide === "top" ? -4.5 : 4.5;
+      }
+      bob = 0;
     } else if (offAction.type === "sneeze" && offAction.t < 0.42) {
       tSX = 1.16; tSY = 0.86;
     } else if (offAction.type === "elemental_cast" && offAction.t < 0.48) {
@@ -1517,9 +1730,17 @@
       var hw = Math.sin(offTime * 10) * 0.05;
       tSX = 1 - hw; tSY = 1 + hw;
     }
-    offSquashX += (tSX - offSquashX) * (1 - Math.exp(-13 * dt));
-    offSquashY += (tSY - offSquashY) * (1 - Math.exp(-13 * dt));
-    var tiltRate = offAction.type === "bonk_dizzy" ? 18 : 9;
+    var snapSquash =
+      (offAction.type === "wall_splat" && offAction.t < 0.42) ||
+      ((offAction.type === "wall_bump" || offAction.type === "wall_pinball") && offAction.t < 0.18);
+    if (snapSquash) {
+      offSquashX = tSX;
+      offSquashY = tSY;
+    } else {
+      offSquashX += (tSX - offSquashX) * (1 - Math.exp(-13 * dt));
+      offSquashY += (tSY - offSquashY) * (1 - Math.exp(-13 * dt));
+    }
+    var tiltRate = (offDizzyPose || offAction.type === "bonk_dizzy") ? 18 : 9;
     offTilt += (tilt - offTilt) * (1 - Math.exp(-tiltRate * dt));
     offHeadTilt += (headTilt - offHeadTilt) * (1 - Math.exp(-8 * dt));
 
@@ -1564,16 +1785,28 @@
 
     var st = {
       x: 0, y: 0, vx: vx, vy: vy,
-      yaw: offYaw, tilt: offTilt, headTilt: offHeadTilt,
+      yaw: offYaw, tilt: offTilt + offDizzyRotExtra, headTilt: offHeadTilt,
       squashX: offSquashX, squashY: offSquashY,
       spin: offSpin, spinDir: targetYaw,
       timeSec: offTime, opacity: 1.0, trail: offTrail,
       actionType: offAction.type, actionTime: offAction.t
     };
+    if (isDrag && dragWallSide && !offDizzyPose && typeof P.drawWallContactShadow === "function") {
+      var dwx = dragWallSide === "left" ? -16 : (dragWallSide === "right" ? 16 : 0);
+      var dwy = dragWallSide === "top" ? -14 : (dragWallSide === "bottom" ? 14 : 0);
+      var dwAng = dragWallSide === "left" ? 0 : (dragWallSide === "right" ? Math.PI : (dragWallSide === "top" ? Math.PI * 0.5 : -Math.PI * 0.5));
+      P.drawWallContactShadow(offCtx, dwx, dwy, dwAng, 0.85);
+    }
+    if (offDizzyPose) {
+      DizzyFX.drawUnderlay(offCtx, offAction.type, offAction.t, offAction.dur, offWallSide, pal, P);
+    }
     try {
       def.draw(offCtx, pal, expr, st);
     } catch (err) {
       console.warn("Desktop pet offscreen render error:", err);
+    }
+    if (offDizzyPose) {
+      DizzyFX.drawOverlay(offCtx, offAction.type, offAction.t, offAction.dur, offWallSide, pal, P);
     }
 
     if (offAction.type === "bonk_dizzy") {

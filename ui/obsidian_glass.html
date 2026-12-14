@@ -2491,12 +2491,6 @@
     accent-color: var(--accent);
     cursor: pointer;
   }
-  .tp-pet-mode-row {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    flex-wrap: wrap;
-  }
   .pager-btn.is-active {
     border-color: var(--accent);
     background: var(--accent-soft);
@@ -3971,7 +3965,7 @@
                 <button id="btn-pet-mode-follow" class="pager-btn" type="button">Đuổi chuột</button>
                 <button id="btn-pet-mode-region" class="pager-btn" type="button">Khoanh vùng</button>
                 <button id="btn-pet-mode-idle" class="pager-btn" type="button">Đứng yên</button>
-                <button id="btn-hide-to-tray" class="pager-btn" type="button" style="margin-left:auto;">Ẩn xuống khay</button>
+                <button id="btn-hide-to-tray" class="pager-btn" type="button">Ẩn xuống khay</button>
               </div>
 
               <button id="btn-toggle-win-startup" class="tp-toggle-row" type="button" role="switch" aria-checked="false">
@@ -5037,7 +5031,11 @@
 
       applyVisuals(savedTheme, savedLog, savedMascots, savedMascotId, savedMascotTint);
       syncPrefsToPython(savedTheme, savedLog, null, savedMascots, savedMascotId, savedMascotTint);
-      if (window.__onThemePanelSaveDesktopPet) window.__onThemePanelSaveDesktopPet();
+      if (!savedMascots && typeof window.__forceDisableDesktopPet === "function") {
+        window.__forceDisableDesktopPet();
+      } else if (window.__onThemePanelSaveDesktopPet) {
+        window.__onThemePanelSaveDesktopPet();
+      }
       closePanel(false);
       flashSavedNote("Đã lưu giao diện");
     });
@@ -5366,6 +5364,12 @@
       draftPetMode = savedPetMode;
       draftStartup = savedStartup;
       paintDraftUi();
+    };
+
+    window.__forceDisableDesktopPet = function () {
+      if (savedDesktopPet || desktopWindowActive || draftDesktopPet) {
+        commitDesktopPet(false, savedPetScale, savedPetMode, draftStartup);
+      }
     };
 
     window.__onThemePanelSaveDesktopPet = function () {

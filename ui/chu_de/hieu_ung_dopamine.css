@@ -232,10 +232,28 @@
 }
 
 .tp-pet-mode-row {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
-  flex-wrap: wrap;
+}
+
+.tp-pet-mode-row .pager-btn {
+  width: 100%;
+  padding: 0 4px;
+  font-size: 10.6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#btn-hide-to-tray {
+  grid-column: 1 / -1;
+  height: 28px;
+  margin-top: 2px;
+  font-size: 11px;
 }
 
 .farm-row {

@@ -1,4 +1,4 @@
-/* ================= DOPAMINE UI MICRO-ANIMATIONS & ELEMENTAL FX ================= */
+/* ================= DOPAMINE UI MICRO-ANIMATIONS & STARLIGHT FX ================= */
 
 .card {
   position: relative;
@@ -12,8 +12,8 @@
   border-radius: inherit;
   padding: 1px;
   background: radial-gradient(
-    145px circle at var(--mx, -200px) var(--my, -200px),
-    color-mix(in srgb, var(--accent) 46%, transparent),
+    150px circle at var(--mx, -200px) var(--my, -200px),
+    color-mix(in srgb, var(--accent) 52%, transparent),
     transparent 70%
   );
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -28,7 +28,7 @@
   opacity: 1;
 }
 
-/* Canvas tiểu cảnh Header & hạt nguyên tố phần dưới (0% CPU khi không dùng Nguyên Tố) */
+/* Canvas tiểu cảnh Header, hạt nền nguyên tố & lớp Lấp Lánh Tinh Linh bám chuột */
 .elemental-header-canvas {
   position: absolute;
   inset: 0;
@@ -46,6 +46,263 @@
   z-index: 12;
   display: none;
   pointer-events: none;
+}
+
+.starlight-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 48;
+  pointer-events: none;
+}
+
+/* Ánh sáng kính phản hồi nhẹ trên các nút và dòng tương tác */
+.mini-pill-btn,
+.soft-chip-btn,
+.seg-btn,
+.ctrl-btn,
+.farm-row {
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.18s ease, box-shadow 0.2s ease, transform 0.14s ease, color 0.18s ease;
+}
+
+.mini-pill-btn:hover,
+.soft-chip-btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--border-soft));
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.farm-row:hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-soft));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-strong));
+}
+
+/* ================= CUSTOM CHARACTER DROPDOWN (GLASS + STARLIGHT) ================= */
+.select-wrap.has-custom-dd::after {
+  display: none !important;
+}
+
+.char-dd-trigger {
+  position: relative;
+  width: 100%;
+  height: 30px;
+  padding: 0 28px 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-strong);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+  box-shadow: var(--shadow-pill);
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.22s ease, background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.char-dd-trigger::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    90px circle at var(--mx, -120px) var(--my, -120px),
+    color-mix(in srgb, var(--accent) 26%, transparent),
+    transparent 70%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.char-dd-trigger:not(:disabled):hover::before,
+.char-dd-trigger.is-open::before {
+  opacity: 1;
+}
+
+.char-dd-trigger:not(:disabled):hover,
+.char-dd-trigger.is-open {
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--border-soft));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent), var(--shadow-pill);
+}
+
+.char-dd-trigger:disabled {
+  opacity: 0.78;
+  cursor: not-allowed;
+}
+
+.char-dd-label {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.char-dd-chevron {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  color: var(--ink-soft);
+  transform: translateY(-50%) rotate(0deg);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+  pointer-events: none;
+}
+
+.char-dd-trigger.is-open .char-dd-chevron {
+  transform: translateY(-50%) rotate(180deg);
+  color: var(--accent);
+}
+
+/* Menu xổ xuống dạng Portal (position: fixed) thoát overflow: hidden */
+#char-dd-menu {
+  position: fixed;
+  z-index: 45;
+  padding: 5px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--surface-strong) 94%, #080d1a);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border-soft));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.48),
+    0 0 18px color-mix(in srgb, var(--accent) 14%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 224px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.97);
+  transform-origin: top center;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#char-dd-menu.open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+#char-dd-menu.flip-up {
+  transform-origin: bottom center;
+  transform: translateY(6px) scale(0.97);
+}
+#char-dd-menu.flip-up.open {
+  transform: translateY(0) scale(1);
+}
+
+.char-dd-item {
+  position: relative;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink-soft);
+  background: transparent;
+  overflow: hidden;
+  transition: color 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
+}
+
+/* Quầng sáng bám chuột bên trong từng dòng nhân vật */
+.char-dd-item::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    95px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--accent) 28%, transparent),
+    transparent 72%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+/* Thanh dọc sáng bên trái khi hover/selected */
+.char-dd-item::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
+  border-radius: 99px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  transform: scaleY(0);
+  opacity: 0;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.18s ease;
+}
+
+.char-dd-item:hover,
+.char-dd-item.is-focused {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  padding-left: 12px;
+}
+
+.char-dd-item:hover::before,
+.char-dd-item.is-focused::before {
+  opacity: 1;
+}
+
+.char-dd-item:hover::after,
+.char-dd-item.is-focused::after,
+.char-dd-item.is-selected::after {
+  transform: scaleY(1);
+  opacity: 1;
+}
+
+.char-dd-item.is-selected {
+  color: var(--accent);
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  padding-left: 12px;
+}
+
+.char-dd-item-text {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.char-dd-check {
+  position: relative;
+  z-index: 1;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.char-dd-item.is-selected .char-dd-check {
+  opacity: 1;
+  transform: scale(1);
 }
 
 /* Huy hiệu Vision mảnh trên góc Header (tự thu gọn trong Mini Mode) */

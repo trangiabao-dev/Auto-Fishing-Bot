@@ -3693,10 +3693,16 @@
     <div id="pane-fishing" class="pane-wrap">
       <section id="fishing-settings" class="card collapsible">
         <div class="char-row">
-          <div class="select-wrap">
-            <select id="char-select" aria-label="Chọn nhân vật">
+          <div class="select-wrap has-custom-dd">
+            <select id="char-select" class="hidden" aria-hidden="true" tabindex="-1">
               <option value="__AUTO__">✨ Tự động (Mọi nhân vật)</option>
             </select>
+            <button id="char-dd-trigger" class="char-dd-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+              <span id="char-dd-label" class="char-dd-label">✨ Tự động (Mọi nhân vật)</span>
+              <svg class="char-dd-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
           </div>
           <button id="btn-char-lock" class="mini-pill-btn locked" type="button">🔒 Khóa</button>
           <button id="btn-char-capture" class="mini-pill-btn" type="button">Chụp</button>
@@ -4047,6 +4053,9 @@
     </div>
   </div>
 
+  <!-- ==================== CUSTOM CHARACTER DROPDOWN PORTAL ==================== -->
+  <div id="char-dd-menu" role="listbox" aria-label="Danh sách nhân vật"></div>
+  
   <!-- ==================== MODAL OVERLAY ==================== -->
   <div id="modal-backdrop" class="hidden">
     <div class="modal-box">
@@ -5120,6 +5129,9 @@
 
     fishingSettings: document.getElementById("fishing-settings"),
     charSelect: document.getElementById("char-select"),
+    charDdTrigger: document.getElementById("char-dd-trigger"),
+    charDdLabel: document.getElementById("char-dd-label"),
+    charDdMenu: document.getElementById("char-dd-menu"),
     btnCharLock: document.getElementById("btn-char-lock"),
     btnCharCapture: document.getElementById("btn-char-capture"),
     ctrlThumb: document.getElementById("ctrl-thumb"),
@@ -5386,22 +5398,148 @@
     el.ctrlThumb.style.transform = isEmu ? "translateX(100%)" : "translateX(0%)";
   }
 
+  var charDdOpen = false;
+  var charDdFocusIdx = -1;
+
+  function closeCharDropdown() {
+    if (!charDdOpen) return;
+    charDdOpen = false;
+    charDdFocusIdx = -1;
+    if (el.charDdMenu) el.charDdMenu.classList.remove("open", "flip-up");
+    if (el.charDdTrigger) {
+      el.charDdTrigger.classList.remove("is-open");
+      el.charDdTrigger.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function positionCharDropdown() {
+    if (!el.charDdTrigger || !el.charDdMenu) return;
+    var rect = el.charDdTrigger.getBoundingClientRect();
+    var spaceBelow = window.innerHeight - rect.bottom - 10;
+    var spaceAbove = rect.top - 10;
+    var flipUp = spaceBelow < 130 && spaceAbove > spaceBelow;
+
+    el.charDdMenu.style.width = Math.round(rect.width) + "px";
+    el.charDdMenu.style.left = Math.round(rect.left) + "px";
+    el.charDdMenu.classList.toggle("flip-up", flipUp);
+
+    if (flipUp) {
+      el.charDdMenu.style.top = "auto";
+      el.charDdMenu.style.bottom = Math.round(window.innerHeight - rect.top + 5) + "px";
+      el.charDdMenu.style.maxHeight = Math.min(224, Math.max(96, Math.round(spaceAbove))) + "px";
+    } else {
+      el.charDdMenu.style.bottom = "auto";
+      el.charDdMenu.style.top = Math.round(rect.bottom + 5) + "px";
+      el.charDdMenu.style.maxHeight = Math.min(224, Math.max(96, Math.round(spaceBelow))) + "px";
+    }
+  }
+
+  function openCharDropdown() {
+    if (appState.character_locked || !el.charDdMenu || !el.charDdTrigger) return;
+    positionCharDropdown();
+    charDdOpen = true;
+    el.charDdTrigger.classList.add("is-open");
+    el.charDdTrigger.setAttribute("aria-expanded", "true");
+    el.charDdMenu.classList.add("open");
+
+    var items = el.charDdMenu.querySelectorAll(".char-dd-item");
+    charDdFocusIdx = -1;
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.remove("is-focused");
+      if (items[i].classList.contains("is-selected")) {
+        charDdFocusIdx = i;
+        items[i].scrollIntoView({ block: "nearest" });
+      }
+    }
+  }
+
+  function selectCharacterValue(val) {
+    closeCharDropdown();
+    if (!val) return;
+    el.charSelect.value = val;
+    callApi("select_character", val).then(function (res) {
+      if (res) {
+        appState.characters = res.characters || appState.characters;
+        appState.selected_character = res.selected_character;
+        appState.character_locked = !!res.character_locked;
+        renderCharacters();
+      } else {
+        appState.selected_character = val;
+        renderCharacters();
+      }
+    });
+  }
+
   function renderCharacters() {
     var list = Array.isArray(appState.characters) && appState.characters.length
       ? appState.characters
       : [["✨ Tự động (Mọi nhân vật)", "__AUTO__"]];
+
     el.charSelect.innerHTML = "";
+    if (el.charDdMenu) el.charDdMenu.innerHTML = "";
+
+    var activeVal = appState.selected_character || list[0][1];
+    var activeLabel = list[0][0];
+    var found = false;
+    for (var f = 0; f < list.length; f++) {
+      if (list[f][1] === activeVal) {
+        activeLabel = list[f][0];
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      activeVal = list[0][1];
+      activeLabel = list[0][0];
+    }
+
     for (var i = 0; i < list.length; i++) {
+      var label = list[i][0];
+      var val = list[i][1];
+
       var opt = document.createElement("option");
-      opt.value = list[i][1];
-      opt.textContent = list[i][0];
+      opt.value = val;
+      opt.textContent = label;
       el.charSelect.appendChild(opt);
+
+      if (el.charDdMenu) {
+        (function (itemVal, itemLabel) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.role = "option";
+          btn.className = "char-dd-item" + (itemVal === activeVal ? " is-selected" : "");
+          btn.setAttribute("data-char-val", itemVal);
+          btn.setAttribute("aria-selected", itemVal === activeVal ? "true" : "false");
+
+          var txt = document.createElement("span");
+          txt.className = "char-dd-item-text";
+          txt.textContent = itemLabel;
+
+          var chk = document.createElement("span");
+          chk.className = "char-dd-check";
+          chk.textContent = "✦";
+
+          btn.appendChild(txt);
+          btn.appendChild(chk);
+          btn.addEventListener("click", function () {
+            selectCharacterValue(itemVal);
+          });
+          el.charDdMenu.appendChild(btn);
+        })(val, label);
+      }
     }
-    el.charSelect.value = appState.selected_character || list[0][1];
-    if (!el.charSelect.value && list.length) {
-      el.charSelect.value = list[0][1];
-    }
+
+    el.charSelect.value = activeVal;
     el.charSelect.disabled = !!appState.character_locked;
+    if (el.charDdLabel) el.charDdLabel.textContent = activeLabel;
+    if (el.charDdTrigger) {
+      el.charDdTrigger.disabled = !!appState.character_locked;
+      el.charDdTrigger.title = appState.character_locked
+        ? "Đang khóa nhân vật — bấm '🔒 Khóa' để mở danh sách"
+        : activeLabel;
+    }
+    if (appState.character_locked) closeCharDropdown();
+
     el.btnCharLock.className = appState.character_locked
       ? "mini-pill-btn locked"
       : "mini-pill-btn unlocked";
@@ -5427,6 +5565,7 @@
     el.fishingLogCard.classList.toggle("collapsed", mini);
     el.farmTableCard.classList.toggle("collapsed", mini);
     el.farmLogCard.classList.toggle("collapsed", mini);
+    if (appState.is_mini) closeCharDropdown();
   }
 
   function renderLogTabs() {
@@ -5718,6 +5857,44 @@
       }
     });
   });
+
+  if (el.charDdTrigger) {
+    el.charDdTrigger.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (charDdOpen) closeCharDropdown();
+      else openCharDropdown();
+    });
+
+    el.charDdTrigger.addEventListener("keydown", function (e) {
+      if (appState.character_locked) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!charDdOpen) { openCharDropdown(); return; }
+        var items = el.charDdMenu.querySelectorAll(".char-dd-item");
+        if (!items.length) return;
+        if (charDdFocusIdx >= 0 && items[charDdFocusIdx]) items[charDdFocusIdx].classList.remove("is-focused");
+        charDdFocusIdx = e.key === "ArrowDown"
+          ? (charDdFocusIdx + 1) % items.length
+          : (charDdFocusIdx - 1 + items.length) % items.length;
+        items[charDdFocusIdx].classList.add("is-focused");
+        items[charDdFocusIdx].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter" && charDdOpen && charDdFocusIdx >= 0) {
+        e.preventDefault();
+        var picked = el.charDdMenu.querySelectorAll(".char-dd-item")[charDdFocusIdx];
+        if (picked) selectCharacterValue(picked.getAttribute("data-char-val"));
+      } else if (e.key === "Escape" && charDdOpen) {
+        e.preventDefault();
+        closeCharDropdown();
+      }
+    });
+  }
+
+  document.addEventListener("pointerdown", function (e) {
+    if (!charDdOpen) return;
+    if (e.target.closest("#char-dd-menu") || e.target.closest("#char-dd-trigger")) return;
+    closeCharDropdown();
+  });
+  window.addEventListener("resize", closeCharDropdown);
 
   el.btnCharLock.addEventListener("click", function () {
     callApi("toggle_character_lock").then(function (res) {

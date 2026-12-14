@@ -35,13 +35,17 @@ ENV/
 *.rar
 *.7z
 
-# Temporary scratch screenshots
+# Temporary scratch screenshots (root and any subdirectory)
 crop*.png
 test_*.png
 head_roi_test.png
 region_matched.png
 debug_*.png
 scratch_*.png
+**/scratch_*
+**/tmp_*
+**/*_preview.*
+tests/data/overlap_*
 assets/anh_man_hinh_bot_thay.png
 
 # Local AI Agent instructions & private updater token (not committed to git)

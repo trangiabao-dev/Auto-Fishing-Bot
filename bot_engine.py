@@ -12,7 +12,7 @@ from core.input_sim import InputSimulator, is_process_elevated, is_window_elevat
 from core.diagnostics import StageTwoRecorder
 from core.head_locator import NameLocator
 from core.plate_locator import PlateLocator, PlateTracker
-from core.scale_aware import BiteTemplateBank, scaled_head_roi
+from core.scale_aware import BiteTemplateBank, clamp_scale, scaled_head_roi
 from core.static_veto import StaticVeto
 from core.outcome_recorder import attach_outcome_recorder
 from core.geometry import Rect
@@ -336,6 +336,38 @@ class BotEngine:
                     return True, hit
         return False, None
 
+    def _is_genuine_reel_visible(
+        self,
+        reel_hit: Optional[ScanHit],
+        cast_hit: Optional[ScanHit],
+        full_frame: Optional[np.ndarray],
+        full_offset: Tuple[int, int] = (0, 0),
+    ) -> bool:
+        """
+        Confirms the Stage 2 Reel button is visible, including when a pet/player partially
+        occludes it (>= 0.56) at its fixed bottom-right HUD slot while Cast is absent.
+        """
+        if reel_hit is None:
+            return False
+        if reel_hit.found:
+            return True
+        if reel_hit.score < 0.56 or full_frame is None or full_frame.size == 0:
+            return False
+        fh, fw = full_frame.shape[:2]
+        if fh <= 0 or fw <= 0:
+            return False
+        if cast_hit is not None and cast_hit.found:
+            cand_c = (cast_hit.x + cast_hit.w // 2, cast_hit.y + cast_hit.h // 2)
+            if self.cast_guard.verify_candidate(cand_c, cast_hit.score, origin=full_offset, frame_wh=(fw, fh)).valid:
+                return False
+        rcx = (reel_hit.x - full_offset[0]) + reel_hit.w / 2.0
+        rcy = (reel_hit.y - full_offset[1]) + reel_hit.h / 2.0
+        rel_x = rcx / float(fw)
+        rel_y = rcy / float(fh)
+        if self.emulator_mode:
+            return (0.835 <= rel_x <= 0.935) and (0.745 <= rel_y <= 0.865)
+        return (0.875 <= rel_x <= 0.940) and (0.805 <= rel_y <= 0.875)
+
     def _is_genuine_rod_retracted(
         self,
         sc2: Dict[str, ScanHit],
@@ -353,7 +385,7 @@ class BotEngine:
         reel_hit = sc2.get("reel")
         if reel_hit is None:
             reel_hit = self.scanner.scan(full_frame, origin=full_offset, names=["reel"]).get("reel")
-        if reel_hit is not None and reel_hit.found:
+        if self._is_genuine_reel_visible(reel_hit, None, full_frame, full_offset):
             return False
 
         fh, fw = full_frame.shape[:2]
@@ -365,6 +397,103 @@ class BotEngine:
             frame_wh=(fw, fh),
         )
         return bool(verify_res.valid)
+
+    def _scan_stage2_anomalies(
+        self,
+        full_frame: np.ndarray,
+        full_offset: Tuple[int, int],
+    ) -> Tuple[Dict[str, ScanHit], bool]:
+        """
+        Fast-path Stage 2 anomaly scan (~21ms when reel is visible). Only runs heavy
+        modal scans (bag_full / repair / ok) when reel is hidden and rod is not retracted.
+        """
+        sc_fast = self.scanner.scan(full_frame, origin=full_offset, names=["reel", "keep", "cast"])
+        sc2: Dict[str, ScanHit] = dict(sc_fast)
+        for k in ("bag_toast", "bag_speech", "repair_title", "done_title", "ok"):
+            sc2.setdefault(k, ScanHit(False, 0.0))
+
+        keep_hit = sc2.get("keep")
+        if self.emulator_mode and (keep_hit is None or not keep_hit.found):
+            bk2 = self._detect_emulator_fish_card_keep(full_frame, origin=full_offset)
+            if bk2 is not None:
+                sc2["keep"] = bk2
+                keep_hit = bk2
+
+        reel_vis = self._is_genuine_reel_visible(sc2.get("reel"), sc2.get("cast"), full_frame, full_offset)
+        keep_found = bool(keep_hit is not None and keep_hit.found)
+        if not reel_vis and not keep_found and not self._is_genuine_rod_retracted(sc2, full_frame, full_offset):
+            sc_modals = self.scanner.scan(
+                full_frame,
+                origin=full_offset,
+                names=["bag_toast", "bag_speech", "repair_title", "done_title", "ok"],
+            )
+            sc2.update(sc_modals)
+        return sc2, reel_vis
+
+    def _get_safe_chat_unfocus_point(
+        self,
+        full_frame: np.ndarray,
+        full_offset: Tuple[int, int],
+    ) -> Tuple[int, int]:
+        """Returns an upper-center safe screen coordinate outside the bot overlay to unfocus in-game chat."""
+        fh, fw = full_frame.shape[:2]
+        ux = full_offset[0] + int(round(fw * 0.46))
+        uy = full_offset[1] + int(round(fh * 0.18))
+        for er in self._get_bot_exclude_rects():
+            if er.x - 16 <= ux <= er.right + 16 and er.y - 16 <= uy <= er.bottom + 16:
+                ux = min(full_offset[0] + int(round(fw * 0.70)), max(ux, er.right + 32))
+        return (ux, uy)
+
+    def _reel_with_chat_unfocus_if_needed(self, reel_ever_seen: bool = False) -> bool:
+        """
+        When a bite triggers in pc_keyboard mode, verifies whether the HUD Reel button is
+        hidden (e.g. user opened the in-game Chat box). If hidden and Cast is absent,
+        clicks a safe empty world spot once to release chat focus before pressing F.
+        Returns True if emergency chat unfocus click was performed.
+        """
+        try:
+            ff_b, fo_b = self.capturer.capture(None)
+            sc_b = self.scanner.scan(ff_b, origin=fo_b, names=["reel", "cast"])
+            reel_vis = self._is_genuine_reel_visible(sc_b.get("reel"), sc_b.get("cast"), ff_b, fo_b)
+            cast_hit = sc_b.get("cast")
+            cast_found = bool(cast_hit is not None and cast_hit.found)
+            has_real_content = bool(ff_b is not None and ff_b.size > 0 and float(ff_b.std()) > 8.0)
+            if not reel_vis and not cast_found and (reel_ever_seen or has_real_content):
+                ux, uy = self._get_safe_chat_unfocus_point(ff_b, fo_b)
+                self._log(
+                    f" -> [THOÁT CHAT KHẨN CẤP] Nút Giật Cần đang ẩn (nghi đang mở khung Chat) -> Click nhả ô chữ tại ({ux}, {uy}) rồi bấm F giật cần ngay!"
+                )
+                self.input_sim.focus_game_window()
+                self.input_sim.click(ux, uy, hold_min_ms=18, hold_max_ms=28, human_curve=False)
+                time.sleep(0.035)
+                self.input_sim.press_key("f", hold_min_ms=35, hold_max_ms=65, ensure_focus=False)
+                return True
+        except Exception:
+            pass
+
+        self._log(" -> KÍCH HOẠT: Bấm phím F để giật cần câu tức thì (DirectInput, phản xạ 0ms, né chuột 100%)!")
+        self.input_sim.press_key("f", hold_min_ms=30, hold_max_ms=60)
+        return False
+
+    def _compute_cold_start_center_roi(
+        self,
+        full_frame: Optional[np.ndarray],
+        full_offset: Tuple[int, int] = (0, 0),
+        exclude_rects: Sequence[Rect] = (),
+    ) -> Optional[Tuple[int, int, int, int]]:
+        """Builds a centered head ROI when the player's nameplate is hidden/occluded at Cold Start."""
+        if full_frame is None or full_frame.size == 0:
+            return None
+        fh_f, fw_f = full_frame.shape[:2]
+        if fh_f <= 0 or fw_f <= 0:
+            return None
+        s_est = fh_f / 1080.0
+        rw_f = max(80, int(round(200 * s_est)))
+        rh_f = max(100, int(round(280 * s_est)))
+        rx_f = full_offset[0] + (fw_f - rw_f) // 2
+        ry_f = full_offset[1] + int(round(fh_f * 0.24))
+        roi = self._clamp_region((rx_f, ry_f, rw_f, rh_f), full_frame, full_offset)
+        return self._trim_bot_window_from_roi(roi, exclude_rects)
 
     @staticmethod
     def _clamp_region(region, frame, offset):
@@ -645,6 +774,12 @@ class BotEngine:
 
         for name in ("repair_title", "done_title", "ok", "keep", "card_open", "card_prompt", "card_title", "card_ok", "reel", "cast"):
             hit = hits[name]
+            if name == "reel":
+                if self._is_genuine_reel_visible(hit, hits.get("cast"), full_frame, offset):
+                    self._last_img1_match = MatchResult(found=True, confidence=hit.score, x=hit.x, y=hit.y, w=hit.w, h=hit.h, template_name=hit.template)
+                    self._log(f"🔍 [NGỮ CẢNH] Phát hiện đang câu cá dở dang (nút giật cần: {hit.score:.2f})! Vào thẳng BƯỚC 2 (Chờ cá cắn).")
+                    return BotState.STAGE_2
+                continue
             if not hit.found:
                 continue
             if name in ("repair_title", "done_title", "ok"):
@@ -653,10 +788,6 @@ class BotEngine:
             elif name in ("keep", "card_open", "card_prompt", "card_title", "card_ok"):
                 self._log(f"🔍 [NGỮ CẢNH] Phát hiện popup nhận cá / mở gói thẻ ({hit.score:.2f} - {hit.template})! Vào thẳng BƯỚC 3.")
                 return BotState.STAGE_3
-            elif name == "reel":
-                self._last_img1_match = MatchResult(found=True, confidence=hit.score, x=hit.x, y=hit.y, w=hit.w, h=hit.h, template_name=hit.template)
-                self._log(f"🔍 [NGỮ CẢNH] Phát hiện đang câu cá dở dang (nút giật cần: {hit.score:.2f})! Vào thẳng BƯỚC 2 (Chờ cá cắn).")
-                return BotState.STAGE_2
             elif name == "cast":
                 self._last_img1_match = MatchResult(found=True, confidence=hit.score, x=hit.x, y=hit.y, w=hit.w, h=hit.h, template_name=hit.template)
                 self._log(f"🔍 [NGỮ CẢNH] Phát hiện nút quăng cần sẵn sàng ({hit.score:.2f} - {hit.template})! Vào BƯỚC 1 (Quăng cần).")
@@ -814,9 +945,10 @@ class BotEngine:
                             break
 
                         # 3. ƯU TIÊN SỐ 3: Nút Giật Cần đang hiện -> Thực tế đang câu dở dang!
-                        if sc1["reel"].found:
-                            self._last_img1_match = MatchResult(found=True, confidence=sc1["reel"].score, x=sc1["reel"].x, y=sc1["reel"].y, w=sc1["reel"].w, h=sc1["reel"].h, template_name=sc1["reel"].template)
-                            self._log(f"🔄 [TỰ SỬA TRẠNG THÁI] Nút Giật Cần đang hiện ({sc1['reel'].score:.2f})! Màn hình báo đang câu cá -> Vào thẳng BƯỚC 2...")
+                        if self._is_genuine_reel_visible(sc1.get("reel"), sc1.get("cast"), frame_full, off_full):
+                            reel_h1 = sc1["reel"]
+                            self._last_img1_match = MatchResult(found=True, confidence=reel_h1.score, x=reel_h1.x, y=reel_h1.y, w=reel_h1.w, h=reel_h1.h, template_name=reel_h1.template)
+                            self._log(f"🔄 [TỰ SỬA TRẠNG THÁI] Nút Giật Cần đang hiện ({reel_h1.score:.2f})! Màn hình báo đang câu cá -> Vào thẳng BƯỚC 2...")
                             self._set_state(BotState.STAGE_2)
                             break
 
@@ -897,7 +1029,7 @@ class BotEngine:
                                     break
 
                                 # 3. Nút Giật Cần xuất hiện -> Cần đã ở dưới nước thực sự
-                                if sc_post["reel"].found:
+                                if self._is_genuine_reel_visible(sc_post.get("reel"), sc_post.get("cast"), f_post, o_post):
                                     self._log(f"🎣 [XÁC NHẬN VÀO NƯỚC] Đã thấy nút Giật Cần ({sc_post['reel'].score:.2f}) -> Cần đã ở dưới nước, vào BƯỚC 2!")
                                     self._set_state(BotState.STAGE_2)
                                     cast_confirmed = True
@@ -993,6 +1125,11 @@ class BotEngine:
                     btn_path = templates.get("b2_giat_can") or templates.get("img2_btn") or templates.get("img1")
                     reel_floor = thresholds.get("b2_giat_can_locate", 0.40)
                     reel_match: Optional[MatchResult] = None
+                    reel_ever_seen: bool = bool(
+                        self._last_img1_match is not None
+                        and self._last_img1_match.found
+                        and "giat_can" in (self._last_img1_match.template_name or "").lower()
+                    )
 
                     self.static_veto.reset()
                     self.bite_detector.reset()
@@ -1001,6 +1138,7 @@ class BotEngine:
                     active_cloud_box: Optional[Rect] = None
                     active_cloud_time: float = -1e9
                     lost_start_time: Optional[float] = None
+                    center_fallback_logged: bool = False
                     self.recorder.begin_cast(effective_region, {"thresh2": thresh2})
                     self._log(f"[{self.state.value}] Đang canh chừng Dấu Chấm Than (tần số cao, tối đa {timeout_sec}s)...")
 
@@ -1138,16 +1276,26 @@ class BotEngine:
                                 if cand.found:
                                     self._log(f" -> Đã định vị nút Giật Cần tại ({cand.x}, {cand.y}) {cand.w}x{cand.h} (độ khớp {cand.confidence:.2f})")
                                     reel_match = cand
+                                    reel_ever_seen = True
 
                             # 3. Kiểm tra sự cố: Cần hỏng, Bảo quản sẵn, hoặc cần giật lên lại (mỗi 1.2s để giữ vòng quét '!' mượt)
                             if (now - start_wait_time) > 1.5 and (now - last_anomaly_check_time) >= 1.2:
                                 last_anomaly_check_time = now
-                                # ƯU TIÊN SỐ 1: Túi đầy, Bảng sửa cần hoặc Popup bảo quản đang mở
-                                sc2 = self.scanner.scan(full_frame, origin=full_offset, names=["bag_toast", "bag_speech", "repair_title", "repair_btn", "done_title", "ok", "keep", "cast"])
-                                if self.emulator_mode and not sc2["keep"].found:
-                                    bk2 = self._detect_emulator_fish_card_keep(full_frame, origin=full_offset)
-                                    if bk2 is not None:
-                                        sc2["keep"] = bk2
+                                # Quét nhanh HUD trước (~21ms); chỉ quét modal nặng khi nút Giật Cần ẩn
+                                sc2, reel_vis = self._scan_stage2_anomalies(full_frame, full_offset)
+                                if reel_vis:
+                                    reel_ever_seen = True
+                                    if reel_match is None and sc2.get("reel") is not None:
+                                        rh2 = sc2["reel"]
+                                        reel_match = MatchResult(
+                                            found=True,
+                                            confidence=rh2.score,
+                                            x=rh2.x,
+                                            y=rh2.y,
+                                            w=rh2.w,
+                                            h=rh2.h,
+                                            template_name=rh2.template,
+                                        )
                                 is_bag2, _ = self._is_genuine_bag_full(full_frame, full_offset, sc2["bag_toast"], sc2["bag_speech"])
                                 if is_bag2:
                                     self._log("🛑 [TÚI ĐỒ ĐÃ ĐẦY] Game báo túi đã đầy! Dừng bot an toàn để bạn đi bán cá.")
@@ -1216,16 +1364,15 @@ class BotEngine:
                         if effective_region is None:
                             if self._last_good_head_roi is not None:
                                 effective_region = self._last_good_head_roi
-                            elif getattr(self.plate_locator, "_auto_mode", False) and (now - start_wait_time) >= 2.2 and 'full_frame' in locals() and full_frame is not None:
-                                fh_f, fw_f = full_frame.shape[:2]
-                                s_est = fh_f / 1080.0
-                                rw_f = max(80, int(round(200 * s_est)))
-                                rh_f = max(100, int(round(280 * s_est)))
-                                rx_f = full_offset[0] + (fw_f - rw_f) // 2
-                                ry_f = full_offset[1] + int(round(fh_f * 0.24))
-                                effective_region = self._clamp_region((rx_f, ry_f, rw_f, rh_f), full_frame, full_offset)
-                                effective_region = self._trim_bot_window_from_roi(effective_region, self._get_bot_exclude_rects())
-                                self._log(f" -> [TỰ ĐỘNG TÂM MÀN HÌNH] Tên nhân vật đang ẩn/bị che -> Quét vùng đầu giữa màn hình {effective_region}")
+                            elif (now - start_wait_time) >= 2.0 and 'full_frame' in locals() and full_frame is not None:
+                                effective_region = self._compute_cold_start_center_roi(
+                                    full_frame,
+                                    full_offset,
+                                    self._get_bot_exclude_rects(),
+                                )
+                                if effective_region is not None and not center_fallback_logged:
+                                    center_fallback_logged = True
+                                    self._log(f" -> [TỰ ĐỘNG TÂM MÀN HÌNH] Tên nhân vật đang ẩn/bị che -> Quét vùng đầu giữa màn hình {effective_region}")
                             else:
                                 # Never guess: without a located character there is nothing meaningful to scan.
                                 if now - last_warn_time > 5.0:
@@ -1248,8 +1395,25 @@ class BotEngine:
                         match2 = MatchResult(found=False)
                         if (now - start_wait_time) >= 1.5 and (now - last_roi_move_time) >= 0.6:
                             scale = loc.scale if loc is not None else 1.0
+                            s_clamped = clamp_scale(scale)
+                            if loc is not None:
+                                head_cx_local = (loc.plate.x + loc.plate.w / 2.0) - offset[0]
+                                plate_top_local = loc.plate.y - offset[1]
+                                corridor_dx = max(36.0, 54.0 * s_clamped)
+                                corridor_min_y = max(0, int(plate_top_local - 162.0 * s_clamped))
+                            else:
+                                head_cx_local = frame.shape[1] / 2.0
+                                corridor_dx = max(36.0, 0.28 * frame.shape[1])
+                                corridor_min_y = max(0, int(frame.shape[0] - 186.0 * s_clamped))
                             gray_strip = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                            bm = self.bite_bank.best_match(gray_strip, scale, roi_bgr=frame)
+                            bm = self.bite_bank.best_match(
+                                gray_strip,
+                                scale,
+                                roi_bgr=frame,
+                                center_x=head_cx_local,
+                                max_dx=corridor_dx,
+                                min_y=corridor_min_y,
+                            )
                             if bm is not None:
                                 top_matches_dict[bm.name] = max(top_matches_dict.get(bm.name, 0.0), bm.score)
                                 if bm.score > top_bite_score:
@@ -1423,8 +1587,7 @@ class BotEngine:
                                 self._log(" -> [GIẢ LẬP] Chưa định vị được nút Giật Cần, dự phòng bấm phím F...")
                                 self.input_sim.press_key("f", hold_min_ms=30, hold_max_ms=60)
                         else:
-                            self._log(" -> KÍCH HOẠT: Bấm phím F để giật cần câu tức thì (DirectInput, phản xạ 0ms, né chuột 100%)!")
-                            self.input_sim.press_key("f", hold_min_ms=30, hold_max_ms=60)
+                            self._reel_with_chat_unfocus_if_needed(reel_ever_seen=reel_ever_seen)
 
                         # Chuyển sang STAGE 3
                         self._set_state(BotState.STAGE_3)
@@ -1636,7 +1799,7 @@ class BotEngine:
                         # 4. ƯU TIÊN SỐ 4 (CLOSED-LOOP RECOVERY CHỐNG KẸT): NÚT GIẬT CẦN VẪN CÒN TRÊN MÀN HÌNH!
                         # Nếu đã vào BƯỚC 3 mà sau 0.8s nút Giật Cần vẫn còn, chứng tỏ thực tế nhân vật VẪN ĐANG CÂU CÁ.
                         # Lập tức tự sửa trạng thái quay lại BƯỚC 2 tiếp tục canh cá, không được đứng chờ mù quáng!
-                        if elapsed_st3 > 0.8 and sc3["reel"].found:
+                        if elapsed_st3 > 0.8 and self._is_genuine_reel_visible(sc3.get("reel"), sc3.get("cast"), frame3, offset3):
                             self._log(f"🔄 [TỰ SỬA TRẠNG THÁI] Nút Giật Cần vẫn còn ({sc3['reel'].score:.2f})! Màn hình chứng minh vẫn đang câu cá -> Quay lại BƯỚC 2 canh cá tiếp...")
                             self._set_state(BotState.STAGE_2)
                             break

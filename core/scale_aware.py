@@ -14,6 +14,7 @@ were not, pass `reference_scale` (plate scale at which the '!' templates were ca
 """
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
@@ -149,25 +150,70 @@ class BiteTemplateBank:
                 return float(sum(pos_scores) / len(pos_scores))
         return float(sum(scores) / 3.0)
 
-    def best_match(self, roi_gray: np.ndarray, plate_scale: float, roi_bgr: Optional[np.ndarray] = None, min_contrast: int = 10) -> Optional[BankMatch]:
-        """Best template at the zoom implied by the plate. Evaluates polarity-invariant grayscale first, with canonical downscale & targeted BGR fallback."""
+    def best_match(
+        self,
+        roi_gray: np.ndarray,
+        plate_scale: float,
+        roi_bgr: Optional[np.ndarray] = None,
+        min_contrast: int = 10,
+        center_x: Optional[float] = None,
+        max_dx: Optional[float] = None,
+        min_y: int = 0,
+    ) -> Optional[BankMatch]:
+        """Best template at the zoom implied by the plate. Evaluates polarity-invariant grayscale first, with canonical downscale, corridor filtering & targeted BGR fallback."""
+        h0, w0 = roi_gray.shape[:2]
+        if h0 == 0 or w0 == 0:
+            return None
+
         s = clamp_scale(plate_scale) / self._ref
+        crop_y0 = max(0, min(int(min_y), h0 - 1)) if min_y > 0 else 0
+        crop_x0, crop_x1 = 0, w0
+        has_x_corridor = center_x is not None and max_dx is not None and max_dx > 0
+        if has_x_corridor:
+            pad_w = int(round(24.0 * s))
+            crop_x0 = max(0, int(math.floor(float(center_x) - float(max_dx) - pad_w)))
+            crop_x1 = min(w0, int(math.ceil(float(center_x) + float(max_dx) + pad_w)))
+            if crop_x1 <= crop_x0:
+                return None
+
+        sub_gray = roi_gray[crop_y0:h0, crop_x0:crop_x1]
+        sub_bgr = (
+            roi_bgr[crop_y0:h0, crop_x0:crop_x1]
+            if (roi_bgr is not None and roi_bgr.ndim == 3)
+            else None
+        )
+
         if s > 1.15:
-            dw = max(1, int(round(roi_gray.shape[1] / s)))
-            dh = max(1, int(round(roi_gray.shape[0] / s)))
-            work_gray = cv2.resize(roi_gray, (dw, dh), interpolation=cv2.INTER_AREA)
+            dw = max(1, int(round(sub_gray.shape[1] / s)))
+            dh = max(1, int(round(sub_gray.shape[0] / s)))
+            work_gray = cv2.resize(sub_gray, (dw, dh), interpolation=cv2.INTER_AREA)
             work_bgr = (
-                cv2.resize(roi_bgr, (dw, dh), interpolation=cv2.INTER_AREA)
-                if (roi_bgr is not None and roi_bgr.ndim == 3)
+                cv2.resize(sub_bgr, (dw, dh), interpolation=cv2.INTER_AREA)
+                if (sub_bgr is not None and sub_bgr.ndim == 3)
                 else None
             )
             work_scale = 1.0
             coord_scale = s
         else:
-            work_gray = roi_gray
-            work_bgr = roi_bgr
+            work_gray = sub_gray
+            work_bgr = sub_bgr
             work_scale = s
             coord_scale = 1.0
+
+        def _corridor_x_bounds(res_w: int, tpl_w: int) -> Optional[Tuple[int, int]]:
+            if not has_x_corridor:
+                return (0, res_w - 1)
+            lx_min = max(
+                0,
+                int(math.ceil(((float(center_x) - float(max_dx) - crop_x0) / coord_scale) - tpl_w / 2.0)),
+            )
+            lx_max = min(
+                res_w - 1,
+                int(math.floor(((float(center_x) + float(max_dx) - crop_x0) / coord_scale) - tpl_w / 2.0)),
+            )
+            if lx_max < lx_min:
+                return None
+            return (lx_min, lx_max)
 
         # Tuple: (score, lx, ly, tw, th, name, base_gray_img, inverted)
         best_cand: Optional[Tuple[float, int, int, int, int, str, np.ndarray, bool]] = None
@@ -178,13 +224,18 @@ class BiteTemplateBank:
                 continue
             th, tw = t.shape[:2]
             res = cv2.matchTemplate(work_gray, t, cv2.TM_CCOEFF_NORMED)
-            min_val, max_val, min_loc, max_loc = cv2.minMaxLoc(res)
+            bounds = _corridor_x_bounds(res.shape[1], tw)
+            if bounds is None:
+                continue
+            lx_min, lx_max = bounds
+            res_view = res[:, lx_min : lx_max + 1] if (lx_min > 0 or lx_max < res.shape[1] - 1) else res
+            min_val, max_val, min_loc, max_loc = cv2.minMaxLoc(res_view)
             tpl_contrast = int(t.max()) - int(t.min())
             eff_min_c = min(min_contrast, max(2, tpl_contrast - 1))
 
             # Positive polarity: bright '!' on darker background
             if np.isfinite(max_val) and (best_cand is None or max_val > best_cand[0]):
-                lx, ly = int(max_loc[0]), int(max_loc[1])
+                lx, ly = int(max_loc[0]) + lx_min, int(max_loc[1])
                 patch = work_gray[ly:ly + th, lx:lx + tw]
                 if patch.size > 0 and (int(patch.max()) - int(patch.min())) >= eff_min_c:
                     best_cand = (float(max_val), lx, ly, tw, th, name, img, False)
@@ -192,7 +243,7 @@ class BiteTemplateBank:
             # Inverted polarity: darker '!' on bright snow/ice background
             inv_score = -float(min_val)
             if np.isfinite(inv_score) and inv_score >= 0.80 and (best_cand is None or inv_score > best_cand[0]):
-                ix, iy = int(min_loc[0]), int(min_loc[1])
+                ix, iy = int(min_loc[0]) + lx_min, int(min_loc[1])
                 ipatch = work_gray[iy:iy + th, ix:ix + tw]
                 if ipatch.size > 0:
                     if (
@@ -214,9 +265,18 @@ class BiteTemplateBank:
                     continue
                 th, tw = t_bgr.shape[:2]
                 res_bgr = cv2.matchTemplate(work_bgr, t_bgr, cv2.TM_CCOEFF_NORMED)
-                _, score_bgr, _, loc_bgr = cv2.minMaxLoc(res_bgr)
+                bounds = _corridor_x_bounds(res_bgr.shape[1], tw)
+                if bounds is None:
+                    continue
+                lx_min, lx_max = bounds
+                res_bgr_view = (
+                    res_bgr[:, lx_min : lx_max + 1]
+                    if (lx_min > 0 or lx_max < res_bgr.shape[1] - 1)
+                    else res_bgr
+                )
+                _, score_bgr, _, loc_bgr = cv2.minMaxLoc(res_bgr_view)
                 if np.isfinite(score_bgr) and (best_cand is None or score_bgr > best_cand[0]):
-                    lx, ly = int(loc_bgr[0]), int(loc_bgr[1])
+                    lx, ly = int(loc_bgr[0]) + lx_min, int(loc_bgr[1])
                     patch_bgr = work_bgr[ly:ly + th, lx:lx + tw]
                     if patch_bgr.size > 0 and float(patch_bgr.std()) >= 4.0:
                         base_gray = self._base_map.get(name)
@@ -236,17 +296,19 @@ class BiteTemplateBank:
                 t_full = cv2.resize(base_img, (fw, fh), interpolation=cv2.INTER_LINEAR)
             else:
                 fh, fw = t_full.shape[:2]
-            if fw > roi_gray.shape[1] or fh > roi_gray.shape[0]:
-                fw = min(fw, roi_gray.shape[1])
-                fh = min(fh, roi_gray.shape[0])
+            if fw > sub_gray.shape[1] or fh > sub_gray.shape[0]:
+                fw = min(fw, sub_gray.shape[1])
+                fh = min(fh, sub_gray.shape[0])
                 t_full = cv2.resize(t_full, (fw, fh), interpolation=cv2.INTER_AREA)
-            fx = min(max(0, roi_gray.shape[1] - fw), int(round(lx * coord_scale)))
-            fy = min(max(0, roi_gray.shape[0] - fh), int(round(ly * coord_scale)))
+            fx_sub = min(max(0, sub_gray.shape[1] - fw), int(round(lx * coord_scale)))
+            fy_sub = min(max(0, sub_gray.shape[0] - fh), int(round(ly * coord_scale)))
         else:
             t_full = self._scaled(name, base_img, s)
             if t_full is None:
                 t_full = cv2.resize(base_img, (tw, th))
-            fx, fy, fw, fh = lx, ly, t_full.shape[1], t_full.shape[0]
+            fx_sub, fy_sub, fw, fh = lx, ly, t_full.shape[1], t_full.shape[0]
 
+        fx = crop_x0 + fx_sub
+        fy = crop_y0 + fy_sub
         final_tpl = (255 - t_full).astype(np.uint8) if is_inv else t_full
         return BankMatch(float(score), fx, fy, fw, fh, name, final_tpl, inverted=is_inv)

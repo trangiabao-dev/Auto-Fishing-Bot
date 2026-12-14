@@ -17,7 +17,7 @@ except Exception:
 
 
 _EMULATOR_BLACKLIST = (
-    "antigravity", "vision bot", "toolpt", "auto fishing bot", "auto-fishing-bot",
+    "antigravity", "vision bot", "toolpt", "auto fishing bot", "auto fishing pro", "auto-fishing-bot",
     "chrome", "firefox", "edge", "visual studio", "code", "github",
     "discord", "explorer", "notepad",
 )
@@ -168,7 +168,7 @@ def find_bot_window_rect() -> Optional[Tuple[int, int, int, int]]:
             if int(pid.value) != cur_pid:
                 return True
             title = _get_win_text(hwnd).lower()
-            if "auto fishing bot" in title:
+            if "auto fishing bot" in title or "auto fishing pro" in title:
                 r = _get_win_rect(hwnd)
                 if r[2] >= 180 and r[3] >= 100:
                     found_rect = r

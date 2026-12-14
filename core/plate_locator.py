@@ -165,6 +165,15 @@ def _load_templates(path_or_dir: str) -> List[_Template]:
     return out
 
 
+def _auto_plate_mask(bgr: np.ndarray) -> np.ndarray:
+    """Combined mask for AUTO mode: neon-green plates plus purple/pink-pill couple plates."""
+    green = hue_mask(bgr)
+    pill = couple_pill_mask(bgr)
+    if not np.any(pill):
+        return green
+    return cv2.bitwise_or(green, pill)
+
+
 class PlateLocator:
     def __init__(self, template_path_or_dir: Optional[str], min_score: float = 0.55,
                  scale_probe: Sequence[float] = (0.92, 1.0, 1.08), max_blobs: int = 24,
@@ -176,7 +185,7 @@ class PlateLocator:
         if template_path_or_dir is None or str(template_path_or_dir).strip().upper() in (AUTO_PLAYER_TOKEN, "__AUTO__"):
             self._auto_mode = True
             self._templates = []
-            self._frame_mask = hue_mask
+            self._frame_mask = _auto_plate_mask
         else:
             self._auto_mode = False
             self._templates = _load_templates(template_path_or_dir)
@@ -316,7 +325,10 @@ class PlateLocator:
         best: Optional[PlateHit] = None
         for tpl in self._templates:
             base = tw / float(tpl.mask.shape[1])
+            h_base = th / float(max(1, tpl.mask.shape[0]))
             if base < 0.20 or base > 4.0:
+                continue
+            if max(base / max(0.01, h_base), h_base / max(0.01, base)) > 1.85:
                 continue
             for k in self._probe:
                 s = base * k
@@ -403,12 +415,12 @@ class PlateTracker:
         is_auto_screen = bool(getattr(self._loc, "_auto_mode", False) and fw >= 200)
         auto_corridor = max(self._center_corridor, 0.085 * fw)
 
-        def _query(win: Optional[Rect]) -> List[PlateHit]:
+        def _query(win: Optional[Rect], apply_auto_corridor: bool = True) -> List[PlateHit]:
             if exclude_rects:
                 found = self._loc.candidates(frame_bgr, origin, win, exclude_rects=exclude_rects)
             else:
                 found = self._loc.candidates(frame_bgr, origin, win)
-            if is_auto_screen:
+            if is_auto_screen and apply_auto_corridor:
                 found = [
                     h for h in found
                     if abs(h.text.center.x - target_center_x) <= auto_corridor
@@ -416,10 +428,10 @@ class PlateTracker:
                 ]
             return found
 
-        # 1. WINDOWED TRACKING (Sticky Anchor active)
+        # 1. WINDOWED TRACKING (Sticky Anchor active: follow camera pan even if player shifts off-center)
         if self._last is not None and now - self._last_seen < self._lost_after:
             window = self._last.text.inflate(*self._margin)
-            hits = _query(window)
+            hits = _query(window, apply_auto_corridor=False)
             chosen = self._choose(hits)
             if chosen is not None:
                 motion = (chosen.text.center.x - self._last.text.center.x,

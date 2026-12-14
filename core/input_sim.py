@@ -201,7 +201,7 @@ class InputSimulator:
 
         ctypes.windll.user32.SetCursorPos(int(x), int(y))
 
-    def click(self, x: int, y: int, hold_min_ms: int = 40, hold_max_ms: int = 90):
+    def click(self, x: int, y: int, hold_min_ms: int = 40, hold_max_ms: int = 90, human_curve: bool = True):
         """
         Moves to (x, y), presses left button, holds for random duration, and releases.
 
@@ -210,9 +210,10 @@ class InputSimulator:
             y: Target Y coordinate
             hold_min_ms: Minimum mouse hold duration in milliseconds
             hold_max_ms: Maximum mouse hold duration in milliseconds
+            human_curve: Use Bezier mouse trajectory when True; instant cursor move when False
         """
-        self.move_to(x, y)
-        time.sleep(random.uniform(0.015, 0.030))  # Organic micro-pause before press
+        self.move_to(x, y, human_curve=human_curve)
+        time.sleep(random.uniform(0.015, 0.030) if human_curve else 0.005)  # Organic micro-pause before press
 
         # Send Mouse Down with SendInput and mouse_event fallback
         extra = ctypes.c_ulong(0)
@@ -349,7 +350,7 @@ class InputSimulator:
         target_hwnd = None
 
         blacklist = (
-            "antigravity", "vision bot", "toolpt", "auto fishing bot", "auto-fishing-bot",
+            "antigravity", "vision bot", "toolpt", "auto fishing bot", "auto fishing pro", "auto-fishing-bot",
             "chrome", "firefox", "edge", "visual studio", "code", "github",
             "discord", "youtube", "chat"
         )

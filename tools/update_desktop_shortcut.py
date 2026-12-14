@@ -4,13 +4,13 @@ import subprocess
 
 _DEFAULT_EXE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "dist", "AutoFishingBot", "AutoFishingBot.exe",
+    "dist", "Auto Fishing Pro", "Auto Fishing Pro.exe",
 )
 
 
 def create_or_update_shortcut(
     target_path: str = _DEFAULT_EXE,
-    shortcut_name: str = "Auto Fishing Tool.lnk"
+    shortcut_name: str = "Auto Fishing Pro.lnk"
 ) -> bool:
     """Tạo hoặc cập nhật shortcut ngoài Desktop trỏ tới file exe mới nhất."""
     target_path = os.path.abspath(target_path)
@@ -19,17 +19,25 @@ def create_or_update_shortcut(
         return False
 
     working_dir = os.path.dirname(target_path)
-    
-    # Dùng PowerShell WScript.Shell để tạo .lnk chuẩn của Windows
+    ico_candidate = os.path.join(working_dir, "assets", "app_icon.ico")
+    icon_loc = f"{ico_candidate},0" if os.path.isfile(ico_candidate) else f"{target_path},0"
+    t_esc = target_path.replace("'", "''")
+    w_esc = working_dir.replace("'", "''")
+    i_esc = icon_loc.replace("'", "''")
+    s_esc = shortcut_name.replace("'", "''")
+
+    # Dùng PowerShell WScript.Shell để tạo .lnk chuẩn của Windows (không bị đuôi '- Shortcut')
     ps_script = f"""
 $WshShell = New-Object -ComObject WScript.Shell
 $Desktop = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Desktop)
-$ShortcutPath = Join-Path $Desktop '{shortcut_name}'
+$OldShortcut = Join-Path $Desktop 'Auto Fishing Tool.lnk'
+if (Test-Path $OldShortcut) {{ Remove-Item $OldShortcut -Force -ErrorAction SilentlyContinue }}
+$ShortcutPath = Join-Path $Desktop '{s_esc}'
 $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
-$Shortcut.TargetPath = '{target_path}'
-$Shortcut.WorkingDirectory = '{working_dir}'
-$Shortcut.IconLocation = '{target_path},0'
-$Shortcut.Description = 'Auto Fishing Bot - Play Together Pro Edition'
+$Shortcut.TargetPath = '{t_esc}'
+$Shortcut.WorkingDirectory = '{w_esc}'
+$Shortcut.IconLocation = '{i_esc}'
+$Shortcut.Description = 'Auto Fishing Pro - Play Together'
 $Shortcut.Save()
 Write-Host "SUCCESS: $ShortcutPath"
 """

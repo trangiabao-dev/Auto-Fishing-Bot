@@ -18,6 +18,7 @@ from core.path_utils import get_logs_dir
 from core.updater import GitHubUpdater
 from ui.window_win32 import (
     apply_windows11_rounded_corners,
+    ensure_desktop_shortcut,
     get_window_hwnd,
     set_app_user_model_id,
     set_window_icon,
@@ -1074,6 +1075,12 @@ class AutoFishingApp:
         set_app_user_model_id("AutoFishingBot.Pro.v2.6")
         self.controller = controller or BotAppController()
         self.icon_path = get_app_icon_path()
+        if getattr(sys, "frozen", False):
+            threading.Thread(
+                target=ensure_desktop_shortcut,
+                args=(sys.executable, self.icon_path),
+                daemon=True,
+            ).start()
         html_path = os.path.join(BASE_DIR, "ui", "obsidian_glass.html")
         self.hwnd: Optional[int] = None
         self.window = webview.create_window(

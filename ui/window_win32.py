@@ -177,3 +177,46 @@ def set_window_icon(hwnd: int, icon_path: str) -> bool:
         return bool(hicon_big or hicon_small)
     except Exception:
         return False
+
+
+def ensure_desktop_shortcut(
+    target_exe: str,
+    icon_path: str = "",
+    shortcut_name: str = "Auto Fishing Pro.lnk",
+) -> bool:
+    """Creates/updates a clean Desktop shortcut (without '- Shortcut' suffix) pointing to target_exe."""
+    if not hasattr(ctypes, "windll") or not target_exe or not os.path.isfile(target_exe):
+        return False
+    try:
+        import subprocess
+
+        target_abs = os.path.abspath(target_exe)
+        work_dir = os.path.dirname(target_abs)
+        icon_loc = (
+            f"{os.path.abspath(icon_path)},0"
+            if icon_path and os.path.isfile(icon_path)
+            else f"{target_abs},0"
+        )
+        t_esc = target_abs.replace("'", "''")
+        w_esc = work_dir.replace("'", "''")
+        i_esc = icon_loc.replace("'", "''")
+        s_esc = shortcut_name.replace("'", "''")
+        ps = (
+            "$ws = New-Object -ComObject WScript.Shell; "
+            "$desk = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop); "
+            f"$lnk = $ws.CreateShortcut((Join-Path $desk '{s_esc}')); "
+            f"$lnk.TargetPath = '{t_esc}'; "
+            f"$lnk.WorkingDirectory = '{w_esc}'; "
+            f"$lnk.IconLocation = '{i_esc}'; "
+            "$lnk.Description = 'Auto Fishing Pro'; "
+            "$lnk.Save()"
+        )
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps],
+            capture_output=True,
+            timeout=8,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return res.returncode == 0
+    except Exception:
+        return False

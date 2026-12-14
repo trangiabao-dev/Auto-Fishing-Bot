@@ -31,7 +31,7 @@ def get_pyinstaller_command(base_dir: str) -> list:
         "--noconfirm",
         "--onedir",
         "--windowed",
-        "--name", "AutoFishingBot",
+        "--name", "Auto Fishing Pro",
         "--hidden-import", "pynput.keyboard._win32",
         "--hidden-import", "pynput.mouse._win32",
         "--hidden-import", "mss",
@@ -69,7 +69,7 @@ def build():
         print("❌ Lỗi khi đóng gói PyInstaller!")
         return res.returncode
 
-    dist_dir = os.path.join(base_dir, "dist", "AutoFishingBot")
+    dist_dir = os.path.join(base_dir, "dist", "Auto Fishing Pro")
     dst_assets = os.path.join(dist_dir, "assets")
     dst_config = os.path.join(dist_dir, "config.json")
 
@@ -152,7 +152,7 @@ def build():
     shutil.make_archive(zip_out, 'zip', os.path.dirname(dist_dir), os.path.basename(dist_dir))
 
     # Tự động cập nhật phím tắt ngoài Desktop để người dùng click ngay
-    exe_target = os.path.join(dist_dir, "AutoFishingBot.exe")
+    exe_target = os.path.join(dist_dir, "Auto Fishing Pro.exe")
     try:
         from tools.update_desktop_shortcut import create_or_update_shortcut
         create_or_update_shortcut(exe_target)

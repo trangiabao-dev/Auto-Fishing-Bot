@@ -405,3 +405,18 @@ def test_app_icon_and_avatar_assets_and_build_wiring(monkeypatch):
     html = Path("ui/obsidian_glass.html").read_text(encoding="utf-8")
     assert 'viewBox="0 0 256 256"' in html
     assert "#fff2b2" in html
+
+
+def test_auto_fishing_pro_exe_naming_and_desktop_shortcut_wiring():
+    import build_exe
+    import tools.update_desktop_shortcut as uds
+    import ui.window_win32 as win32
+
+    cmd = build_exe.get_pyinstaller_command(os.path.abspath("."))
+    name_idx = cmd.index("--name")
+    assert cmd[name_idx + 1] == "Auto Fishing Pro"
+
+    assert "Auto Fishing Pro.exe" in Path("Start_Bot.bat").read_text(encoding="utf-8")
+    assert "dist\\Auto Fishing Pro\\*" in Path(".github/workflows/auto-release.yml").read_text(encoding="utf-8")
+    assert uds._DEFAULT_EXE.endswith(os.path.join("dist", "Auto Fishing Pro", "Auto Fishing Pro.exe"))
+    assert win32.ensure_desktop_shortcut("non_existent_app_123.exe") is False

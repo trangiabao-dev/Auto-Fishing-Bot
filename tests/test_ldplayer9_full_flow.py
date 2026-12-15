@@ -127,6 +127,8 @@ def test_real_ldplayer9_uploaded_screenshots_end_to_end():
     with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json"), "r", encoding="utf-8") as f:
         cfg = json.load(f)
     cfg.setdefault("fishing", {})["control_mode"] = "emulator_click"
+    cfg["fishing"]["selected_character"] = "__AUTO__"
+    cfg.setdefault("templates", {})["b2_ten_nhan_vat"] = "AUTO"
     eng = BotEngine(cfg)
 
     def _crop(path, rect):

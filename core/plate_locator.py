@@ -261,7 +261,7 @@ class PlateLocator:
                     continue
                 tx0, ty0 = bx + int(xs.min()), by + int(ys.min())
                 tw, th = int(xs.max() - xs.min()) + 1, int(ys.max() - ys.min()) + 1
-                if th <= 0 or th > 0.052 * fh or (tw / float(th)) < 1.35:
+                if th <= 0 or th > 0.052 * fh or (tw / float(th)) < 1.5:
                     continue
                 fill = float(len(xs)) / float(max(1, tw * th))
                 if fill > 0.78:
@@ -413,8 +413,8 @@ class PlateTracker:
         fh, fw = frame_bgr.shape[:2]
         target_center_x = self._center_x if self._center_x is not None else (origin[0] + fw / 2.0)
         is_auto_screen = bool(getattr(self._loc, "_auto_mode", False) and fw >= 200)
-        auto_corridor = max(self._center_corridor, 0.085 * fw)
-        auto_fallback_corridor = max(auto_corridor, 0.22 * fw)
+        corridor_ratio = 0.22 if getattr(self._loc, "_emulator_mode", False) else 0.085
+        auto_corridor = max(self._center_corridor, corridor_ratio * fw)
 
         def _query(win: Optional[Rect], apply_auto_corridor: bool = True) -> List[PlateHit]:
             if exclude_rects:
@@ -424,7 +424,7 @@ class PlateTracker:
             if is_auto_screen and apply_auto_corridor:
                 found = [
                     h for h in found
-                    if abs(h.text.center.x - target_center_x) <= auto_fallback_corridor
+                    if abs(h.text.center.x - target_center_x) <= auto_corridor
                     and (0.22 * fh <= (h.text.center.y - origin[1]) <= 0.78 * fh)
                 ]
             return found

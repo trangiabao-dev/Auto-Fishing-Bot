@@ -186,6 +186,39 @@ def activate_window_foreground(hwnd: int) -> bool:
         return False
 
 
+def bring_window_to_front(hwnd: int) -> bool:
+    """Restores a minimized/tray window and brings it reliably to the foreground."""
+    if not hwnd or not hasattr(ctypes, "windll"):
+        return False
+    try:
+        u32 = ctypes.windll.user32
+        k32 = ctypes.windll.kernel32
+        h = wintypes.HWND(hwnd)
+        sw_show = 5
+        sw_restore = 9
+        if u32.IsIconic(h):
+            u32.ShowWindow(h, sw_restore)
+        else:
+            u32.ShowWindow(h, sw_show)
+
+        fg = u32.GetForegroundWindow()
+        fg_tid = u32.GetWindowThreadProcessId(fg, None) if fg else 0
+        cur_tid = k32.GetCurrentThreadId()
+        attached = False
+        if fg_tid and fg_tid != cur_tid:
+            attached = bool(u32.AttachThreadInput(cur_tid, fg_tid, True))
+        try:
+            u32.AllowSetForegroundWindow(-1)
+            u32.BringWindowToTop(h)
+            u32.SetForegroundWindow(h)
+        finally:
+            if attached:
+                u32.AttachThreadInput(cur_tid, fg_tid, False)
+        return True
+    except Exception:
+        return False
+
+
 def set_window_opacity(hwnd: int, alpha: float) -> bool:
     """Sets window layered alpha (0.30..1.00) via WS_EX_LAYERED + SetLayeredWindowAttributes."""
     if not hwnd or not hasattr(ctypes, "windll"):

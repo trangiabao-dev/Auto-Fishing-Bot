@@ -40,12 +40,19 @@ from core.farm_engine import FarmEngine, FarmState
 from core.geometry import Rect
 from core.hotkey_manager import HotkeyManager, is_game_or_emulator_foreground
 from core.path_utils import get_logs_dir
-from core.startup_win32 import is_windows_startup_enabled, set_windows_startup
+from core.single_instance import SingleInstanceGuard
+from core.startup_win32 import (
+    is_windows_startup_enabled,
+    resolve_gui_python_executable,
+    set_windows_startup,
+    sync_windows_startup_command,
+)
 from core.updater import GitHubUpdater
 from ui.window_win32 import (
     WinFormsTrayAndOverlayHost,
     activate_window_foreground,
     apply_windows11_rounded_corners,
+    bring_window_to_front,
     ensure_desktop_shortcut,
     get_all_monitor_rects,
     get_cursor_pos,
@@ -1496,11 +1503,15 @@ class BotAppController:
         if not res.get("ok"):
             return res
         try:
-            cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.join(BASE_DIR, "app_gui.py")]
+            if getattr(sys, "frozen", False):
+                cmd = [sys.executable, "--relaunch"]
+            else:
+                gui_exe = resolve_gui_python_executable(sys.executable)
+                cmd = [gui_exe, os.path.join(BASE_DIR, "app_gui.py"), "--relaunch"]
             subprocess.Popen(cmd, cwd=BASE_DIR)
         except Exception:
             pass
-        threading.Timer(0.35, self.close_window).start()
+        threading.Timer(0.20, self.exit_completely).start()
         return res
 
     # --- Farm API ---
@@ -1606,8 +1617,8 @@ class BotAppController:
     def confirm_uac_relaunch(self) -> Dict[str, Any]:
         from core.input_sim import request_uac_relaunch
 
-        if request_uac_relaunch():
-            self.close_window()
+        if request_uac_relaunch(extra_args=("--relaunch",)):
+            self.exit_completely()
             return {"ok": True}
         return {"ok": False}
 
@@ -1833,27 +1844,18 @@ class PetMenuBridge:
 class AutoFishingApp:
     """PyWebView desktop shell hosting the Obsidian Glass UI and BotAppController."""
 
-    def __init__(self, controller: Optional[BotAppController] = None, start_in_tray: bool = False):
+    def __init__(
+        self,
+        controller: Optional[BotAppController] = None,
+        start_in_tray: bool = False,
+        instance_guard: Optional[SingleInstanceGuard] = None,
+    ):
         import webview
 
         set_app_user_model_id("AutoFishingBot.Pro.v2.6")
         self.controller = controller or BotAppController()
         self.start_in_tray = bool(start_in_tray)
-        if self.start_in_tray and not self.controller.desktop_pet_enabled:
-            self.controller.desktop_pet_enabled = True
-            self.controller.desktop_pet_phase = "outside"
-            self.controller._js_pet_frame_ready = False
-            self.controller._pet_enabled_at = time.perf_counter()
-            with self.controller._pet_lock:
-                self.controller._pet_phys = PetPhysicsState(
-                    x=self.controller._pet_phys.x,
-                    y=self.controller._pet_phys.y,
-                    tx=self.controller._pet_phys.tx,
-                    ty=self.controller._pet_phys.ty,
-                    mode=self.controller.desktop_pet_mode,
-                    flight_region=self.controller._pet_phys.flight_region,
-                    phase="outside",
-                )
+        self._instance_guard = instance_guard
         self.icon_path = get_app_icon_path()
         if getattr(sys, "frozen", False):
             threading.Thread(
@@ -1865,7 +1867,7 @@ class AutoFishingApp:
         self.hwnd: Optional[int] = None
         self._pet_stop = threading.Event()
         self._pet_thread: Optional[threading.Thread] = None
-        self._tray_notified = False
+        self._tray_notified = self.start_in_tray
 
         self.window = webview.create_window(
             title="Auto Fishing Bot - Play Together [Pro Edition]",
@@ -1963,7 +1965,20 @@ class AutoFishingApp:
     def _minimize_window(self) -> None:
         self._dispatch_window_action(self.window.minimize)
 
+    def _release_instance_lock(self) -> None:
+        if self._instance_guard is not None:
+            try:
+                self._instance_guard.release()
+            except Exception:
+                pass
+
+    def _on_external_wake(self) -> None:
+        """Handles a wake signal from a second manual app launch by restoring & focusing this window."""
+        self.controller.restore_from_tray()
+
     def _close_window(self) -> None:
+        self._release_instance_lock()
+
         def _do_destroy() -> None:
             self._pet_stop.set()
             set_high_res_timer(False)
@@ -1999,6 +2014,7 @@ class AutoFishingApp:
                 apply_windows11_rounded_corners(hwnd)
                 set_window_topmost(hwnd, self.controller.is_topmost)
                 set_window_icon(hwnd, self.icon_path)
+                bring_window_to_front(hwnd)
 
         self._dispatch_window_action(_do_show)
 
@@ -2023,6 +2039,8 @@ class AutoFishingApp:
         self._sync_pet_window(self.controller.desktop_pet_phase != "in_app")
         if self.start_in_tray:
             self.controller.minimize_to_tray()
+        if self._instance_guard is not None:
+            self._instance_guard.start_wake_listener(self._on_external_wake)
         self._start_pet_loop()
 
     def _sync_pet_window(self, enabled: bool) -> None:
@@ -2339,6 +2357,7 @@ class AutoFishingApp:
     def _on_window_closing(self) -> None:
         self._pet_stop.set()
         set_high_res_timer(False)
+        self._release_instance_lock()
         try:
             self.pet_menu_window.destroy()
         except Exception:
@@ -2394,24 +2413,39 @@ def _clear_webview2_http_cache(storage_dir: str) -> None:
 
 
 def main() -> None:
+    start_in_tray = "--tray" in sys.argv
+    is_relaunch = "--relaunch" in sys.argv
+
+    guard = SingleInstanceGuard()
+    acquired = guard.acquire(wait_timeout_s=6.0 if is_relaunch else 0.0)
+    if not acquired:
+        if not start_in_tray:
+            guard.signal_existing_instance()
+        return
+
     try:
-        start_in_tray = "--tray" in sys.argv
-        app = AutoFishingApp(start_in_tray=start_in_tray)
+        sync_windows_startup_command()
+        if start_in_tray and not bool(load_config().get("ui", {}).get("desktop_pet_enabled", False)):
+            return
+        app = AutoFishingApp(start_in_tray=start_in_tray, instance_guard=guard)
         app.run()
     except Exception as e:
         import traceback
 
-        with open("crash_log.txt", "w", encoding="utf-8") as f:
+        crash_path = os.path.join(BASE_DIR, "crash_log.txt")
+        with open(crash_path, "w", encoding="utf-8") as f:
             traceback.print_exc(file=f)
         try:
             ctypes.windll.user32.MessageBoxW(
                 0,
-                f"Ứng dụng gặp lỗi khi khởi động:\n{e}\n\nXem chi tiết tại file crash_log.txt",
+                f"Ứng dụng gặp lỗi khi khởi động:\n{e}\n\nXem chi tiết tại file {crash_path}",
                 "Lỗi Khởi Động - AutoFishingBot",
                 0x10,
             )
         except Exception:
             pass
+    finally:
+        guard.release()
 
 
 if __name__ == "__main__":

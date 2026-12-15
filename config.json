@@ -89,7 +89,7 @@
     },
     "desktop_pet_enabled": true,
     "desktop_pet_scale": 1.5,
-    "desktop_pet_mode": "follow",
+    "desktop_pet_mode": "free",
     "desktop_pet_region": [
       1512,
       678,

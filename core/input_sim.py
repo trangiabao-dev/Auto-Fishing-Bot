@@ -137,17 +137,28 @@ def is_window_elevated(hwnd: int) -> bool:
             kernel32.CloseHandle(h_proc)
 
 
-def request_uac_relaunch() -> bool:
+def request_uac_relaunch(extra_args: Tuple[str, ...] = ("--relaunch",)) -> bool:
     """Relaunches the current app/script elevated via UAC 'runas'. Returns True if launch was accepted."""
     try:
+        from core.startup_win32 import resolve_gui_python_executable
+
+        cleaned_extra = tuple(a for a in extra_args if a)
         if getattr(sys, "frozen", False):
+            args = [a for a in sys.argv[1:] if a not in ("--tray", "--relaunch")]
+            args.extend(cleaned_extra)
+            params = subprocess.list2cmdline(args) if args else None
             rc = ctypes.windll.shell32.ShellExecuteW(
-                None, "runas", sys.executable, None, os.path.dirname(sys.executable), 1
+                None, "runas", sys.executable, params, os.path.dirname(sys.executable), 1
             )
         else:
-            params = subprocess.list2cmdline(sys.argv)
+            gui_exe = resolve_gui_python_executable(sys.executable)
+            script_args = [sys.argv[0]] + [
+                a for a in sys.argv[1:] if a not in ("--tray", "--relaunch")
+            ]
+            script_args.extend(cleaned_extra)
+            params = subprocess.list2cmdline(script_args)
             rc = ctypes.windll.shell32.ShellExecuteW(
-                None, "runas", sys.executable, params, os.getcwd(), 1
+                None, "runas", gui_exe, params, os.getcwd(), 1
             )
         return int(rc) > 32
     except Exception:

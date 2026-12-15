@@ -11,8 +11,8 @@ from core.platform.path_utils import (
     get_pet_state_path,
     get_ui_dir,
 )
-from core.single_instance import SingleInstanceGuard
-from core.startup_win32 import (
+from core.platform.single_instance import SingleInstanceGuard
+from core.platform.startup_win32 import (
     build_startup_command,
     is_windows_startup_enabled,
     resolve_gui_python_executable,
